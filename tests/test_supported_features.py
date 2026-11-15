@@ -433,6 +433,27 @@ def test_map_segment_support_from_model(product_nickname: RoborockProductNicknam
     assert device_features.is_map_segment_supported is expected
 
 
+@pytest.mark.parametrize(
+    ("product_nickname", "expected"),
+    [
+        (RoborockProductNickname.RUBYPLUS, False),
+        (RoborockProductNickname.RUBYSLITE, True),
+        (RoborockProductNickname.TOPAZSV, True),
+        (None, True),
+    ],
+)
+def test_carpet_boost_support_from_model(product_nickname: RoborockProductNickname | None, expected: bool) -> None:
+    """Test carpet boost is offered on every model except RubyPlus, regardless of feature bits."""
+    device_features = DeviceFeatures.from_feature_flags(
+        new_feature_info=0,
+        new_feature_info_str="",
+        feature_info=[],
+        product_nickname=product_nickname,
+    )
+
+    assert device_features.is_carpet_boost_supported is expected
+
+
 @pytest.mark.parametrize("product_nickname", [RoborockProductNickname.RUBYSC, RoborockProductNickname.RUBYPLUS])
 def test_map_segment_support_from_feature_id(product_nickname: RoborockProductNickname) -> None:
     """Test RubySC and RubyPlus support map segments when they report robotFeatures 116."""

@@ -719,6 +719,8 @@ class DeviceFeatures(RoborockBase):
     )
     is_support_mop_back_pwm_set: bool = field(metadata={"model_whitelist": [RoborockProductNickname.PEARL]})
     is_collect_dust_mode_supported: bool = field(metadata={"model_blacklist": [RoborockProductNickname.PEARL]})
+    # The app offers carpet boost on every V1 model except RubyPlus, whatever robot_new_features bit 512 says.
+    is_carpet_boost_supported: bool = field(metadata={"model_blacklist": [RoborockProductNickname.RUBYPLUS]})
     is_support_water_mode: bool = field(
         metadata={
             "product_features": [

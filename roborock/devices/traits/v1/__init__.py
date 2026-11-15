@@ -76,6 +76,7 @@ from roborock.web_api import UserWebApiClient
 
 from . import (
     camera,
+    carpet_boost,
     child_lock,
     clean_summary,
     collision_avoidance,
@@ -104,6 +105,7 @@ from . import (
     wash_towel_mode,
 )
 from .camera import CameraTrait
+from .carpet_boost import CarpetBoostTrait
 from .child_lock import ChildLockTrait
 from .clean_summary import CleanSummaryTrait
 from .collision_avoidance import CollisionAvoidanceModeTrait, CollisionAvoidanceTrait
@@ -136,6 +138,7 @@ _LOGGER = logging.getLogger(__name__)
 __all__ = [
     "PropertiesApi",
     "camera",
+    "carpet_boost",
     "child_lock",
     "clean_summary",
     "collision_avoidance",
@@ -189,6 +192,7 @@ class PropertiesApi(Trait):
 
     # Optional features that may not be supported on all devices
     camera: CameraTrait | None = None
+    carpet_boost: CarpetBoostTrait | None = None
     child_lock: ChildLockTrait | None = None
     collision_avoidance: CollisionAvoidanceTrait | None = None
     collision_avoidance_mode: CollisionAvoidanceModeTrait | None = None
@@ -307,6 +311,11 @@ class PropertiesApi(Trait):
             wash_towel_mode = WashTowelModeTrait(self.device_features)
             wash_towel_mode._rpc_channel = self._get_rpc_channel(wash_towel_mode)  # type: ignore[assignment]
             self.wash_towel_mode = wash_towel_mode
+
+        if self.carpet_boost is None and self._is_supported(CarpetBoostTrait, "carpet_boost", dock_features):
+            carpet_boost = CarpetBoostTrait(self.device_features)
+            carpet_boost._rpc_channel = self._get_rpc_channel(carpet_boost)
+            self.carpet_boost = carpet_boost
 
         # The dust collection mode needs both device and dock features
         if self.dust_collection_mode is None and supports_dust_collection_mode(self.device_features, dock_features):
