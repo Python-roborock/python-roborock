@@ -417,6 +417,8 @@ def get_current_cleaning_mode(
     `seq_type` is the device's cleaning order (`get_status`); when it is
     `SEQ_TYPE_CLEAN_THEN_MOP` on a device that supports it, vacuum-and-mop
     settings are reported as `CleaningMode.VAC_THEN_MOP`.
+
+    The result is None when the classified mode is not in get_cleaning_mode_options(features).
     """
     if not features.is_support_water_mode:
         return None
