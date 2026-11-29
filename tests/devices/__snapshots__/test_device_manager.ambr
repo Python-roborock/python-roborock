@@ -333,7 +333,7 @@
             'isObjectDetectCheckSupported': False,
             'isOfflineMapSupported': False,
             'isOptimizeBatterySupported': False,
-            'isOrderCleanSupported': True,
+            'isOrderCleanSupported': False,
             'isOrderSegmentCleanSupported': True,
             'isOverSeaCtmSupported': False,
             'isPatrolPhotoStorageOptimizationSupported': False,
