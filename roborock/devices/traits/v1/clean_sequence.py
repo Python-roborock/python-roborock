@@ -18,10 +18,10 @@ class CleanSequenceConverter(common.V1TraitDataConverter):
 
 
 class CleanSequenceTrait(CleanSequence, common.V1TraitMixin):
-    """Trait for reading and setting the order in which rooms are cleaned.
+    """Trait for reading and setting the device's stored room cleaning order.
 
-    The device keeps this order and uses it for room cleaning
-    (`app_segment_clean`), whatever order the segments are sent in.
+    Reading an order back confirms that the device stored it. Whether it takes
+    precedence over the segment order in `app_segment_clean` is not yet verified.
     """
 
     command = RoborockCommand.GET_CLEAN_SEQUENCE
