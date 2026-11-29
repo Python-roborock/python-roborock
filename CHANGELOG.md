@@ -2,6 +2,27 @@
 
 <!-- version list -->
 
+## v7.38.0 (2026-11-29)
+
+### Bug Fixes
+
+- **cli**: Default omitted Q7 command params to {} and drop rooms pointer from q7-clean-segments
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+### Documentation
+
+- **cli**: Reword Q7 resume comment to note the app's unconfirmed puaseFalse value
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+### Features
+
+- **q7**: Add CLI vacuum commands for B01 Q7 devices
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+
 ## v7.37.0 (2026-11-26)
 
 ### Bug Fixes
