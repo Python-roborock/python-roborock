@@ -11,8 +11,9 @@ from roborock.data.v1.v1_code_mappings import RoborockChargeStatus, RoborockDock
 from roborock.devices.cache import InMemoryCache
 from roborock.devices.device_manager import UserParams, create_device_manager
 from roborock.devices.traits.v1.consumeable import ConsumableAttribute
-from roborock.exceptions import RoborockException
+from roborock.exceptions import RoborockConnectionException, RoborockException
 from roborock.map.map_parser import MapParser, MapParserConfig
+from roborock.protocols.v1_protocol import RequestMessage
 from roborock.roborock_message import RoborockMessage, RoborockMessageProtocol
 from roborock.testing import (
     DEFAULT_APP_INIT,
@@ -165,6 +166,74 @@ async def test_trait_push_update_propagation():
     # The client status properties should be updated immediately without a manual refresh
     assert device.v1_properties.status.battery == 45
     assert device.v1_properties.status.state == RoborockStateCode.returning_home
+
+
+async def test_set_online() -> None:
+    """Going offline produces the cloud's notice, then the simulator stays silent until it is back online."""
+    fake_device = V1VacuumSimulator(duid="s7_online", status=replace(DEFAULT_STATUS, battery=99))
+    device = await _create_connected_device(FakeRoborockCloud(), fake_device)
+    properties = device.v1_properties
+    await properties.status.refresh()
+    assert properties.is_online is True
+    seen: list[bool | None] = []
+    properties.add_online_listener(lambda: seen.append(properties.is_online))
+
+    fake_device.set_online(False)
+    assert properties.is_online is False
+    assert seen == [False]
+
+    fake_device.status.battery = 45
+    fake_device.trigger_push_update()
+    assert properties.status.battery == 99
+    assert properties.is_online is False
+
+    replies: list[RoborockMessage] = []
+    unsub = await fake_device.mqtt_channel.subscribe(replies.append)
+    request = RequestMessage(method="get_status", params=[]).encode_message(
+        RoborockMessageProtocol.RPC_REQUEST, fake_device.security_data
+    )
+    await fake_device.mqtt_channel.publish(request)
+    unsub()
+    assert fake_device.local_channel is not None
+    unsub = await fake_device.local_channel.subscribe(replies.append)
+    await fake_device.local_channel.publish(request)
+    unsub()
+    assert replies == []
+
+    fake_device.set_online(True)
+    assert properties.is_online is True
+    assert seen == [False, True]
+
+    unsub = await fake_device.local_channel.subscribe(replies.append)
+    await fake_device.local_channel.publish(request)
+    unsub()
+    assert [reply.protocol for reply in replies] == [RoborockMessageProtocol.RPC_RESPONSE]
+
+
+async def test_offline_refuses_local_connections() -> None:
+    """An offline simulator has no local connection and accepts none until it is back online."""
+    fake_device = V1VacuumSimulator(duid="s7_offline_local")
+    device = await _create_connected_device(FakeRoborockCloud(), fake_device)
+    local_channel = fake_device.local_channel
+    assert local_channel is not None
+    assert device.is_local_connected
+
+    fake_device.set_online(False)
+    assert not device.is_local_connected
+    with pytest.raises(RoborockConnectionException):
+        await local_channel.connect()
+    # Clearing injected errors must not make the offline device reachable.
+    local_channel.inject_error(RoborockException("injected"))
+    local_channel.clear_error()
+    with pytest.raises(RoborockConnectionException):
+        await local_channel.connect()
+    assert not device.is_local_connected
+    assert device.v1_properties.is_online is False
+
+    fake_device.set_online(True)
+    assert device.is_local_connected
+    await local_channel.connect()
+    assert local_channel.is_connected
 
 
 async def test_trait_custom_handler_override():

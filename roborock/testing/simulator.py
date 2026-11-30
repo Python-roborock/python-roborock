@@ -5,10 +5,11 @@ sent over simulated channels, process them through a local state engine, update 
 variables, and write responses back to client subscribers.
 """
 
+import json
 import logging
 
 from roborock.data import HomeDataDevice, HomeDataProduct, RoborockCategory
-from roborock.roborock_message import RoborockMessage
+from roborock.roborock_message import RoborockMessage, RoborockMessageProtocol
 from roborock.testing.channel import FakeChannel
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ class RoborockDeviceSimulator:
             pv="1.0",
         )
 
+        self._is_online = True
+
         # MQTT channel is always present — all protocols use it.
         self.mqtt_channel = FakeChannel(is_local=False)
         self.mqtt_channel.publish_handler = self._handle_mqtt_publish
@@ -84,10 +87,12 @@ class RoborockDeviceSimulator:
 
     async def _handle_local_publish(self, message: RoborockMessage) -> None:
         assert self.local_channel is not None
-        await self._handle_publish(message, self.local_channel)
+        if self._is_online:
+            await self._handle_publish(message, self.local_channel)
 
     async def _handle_mqtt_publish(self, message: RoborockMessage) -> None:
-        await self._handle_publish(message, self.mqtt_channel)
+        if self._is_online:
+            await self._handle_publish(message, self.mqtt_channel)
 
     async def _handle_publish(self, message: RoborockMessage, channel: FakeChannel) -> None:
         """To be overridden by subclasses to route commands."""
@@ -102,3 +107,19 @@ class RoborockDeviceSimulator:
         if self.local_channel is not None:
             self.local_channel._is_connected = False
         self.mqtt_channel._is_connected = False
+
+    def set_online(self, online: bool) -> None:
+        """Publish the cloud's online notice. After it, while offline, commands are ignored and nothing is pushed.
+
+        An offline device also drops its local connection and refuses new ones.
+        """
+        self._is_online = online
+        if self.local_channel is not None:
+            self.local_channel.reachable = online
+        self.mqtt_channel.notify_subscribers(
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.DEVICE_ONLINE,
+                version=b"1.0",
+                payload=json.dumps({"online": online}).encode(),
+            )
+        )

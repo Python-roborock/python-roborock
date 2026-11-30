@@ -23,6 +23,9 @@ Most traits have a `refresh()` method that must be called to update their state
 from the device. The state is not updated automatically in real-time unless
 specifically implemented by the trait or via polling.
 
+`is_online` tells whether the device is online, and `add_online_listener()`
+registers a callback invoked when that changes.
+
 Adding New Traits
 -----------------
 When adding a new trait, the most common pattern is to subclass `V1TraitMixin`
@@ -67,6 +70,7 @@ from roborock.data.containers import HomeData, HomeDataProduct, RoborockBase
 from roborock.data.v1.v1_code_mappings import RoborockDockTypeCode
 from roborock.device_features import RoborockDockFeatures
 from roborock.devices.cache import DeviceCache
+from roborock.devices.online_tracker import OnlineTracker
 from roborock.devices.traits import Trait
 from roborock.exceptions import RoborockException
 from roborock.map.map_parser import MapParserConfig
@@ -213,6 +217,7 @@ class PropertiesApi(Trait):
         map_rpc_channel: V1RpcChannel,
         blob_rpc_channel: V1RpcChannel,
         add_dps_listener: Callable[[Callable[[dict[RoborockDataProtocol, Any]], None]], Callable[[], None]],
+        online_tracker: OnlineTracker,
         web_api: UserWebApiClient,
         device_cache: DeviceCache,
         map_parser_config: MapParserConfig | None = None,
@@ -229,6 +234,7 @@ class PropertiesApi(Trait):
         self._region = region
         self._unsub: Callable[[], None] | None = None
         self._add_dps_listener = add_dps_listener
+        self._online_tracker = online_tracker
 
         self.device_features = DeviceFeaturesTrait(product, self._device_cache)
         self.status = StatusTrait(self.device_features, region=self._region)
@@ -268,6 +274,21 @@ class PropertiesApi(Trait):
             return self._map_rpc_channel
         else:
             return self._rpc_channel
+
+    @property
+    def is_online(self) -> bool | None:
+        """Whether the device is online, or `None` until something arrives.
+
+        `False` comes from the cloud, which does not say why. Losing a connection of our own does not change it.
+        """
+        return self._online_tracker.is_online
+
+    def add_online_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Register a callback fired only when `is_online` changes.
+
+        Trait updates do not fire it. Returns a callable that removes it.
+        """
+        return self._online_tracker.add_online_listener(callback)
 
     async def start(self) -> None:
         """Start the properties API and discover features."""
@@ -443,6 +464,7 @@ def create(
     map_rpc_channel: V1RpcChannel,
     blob_rpc_channel: V1RpcChannel,
     add_dps_listener: Callable[[Callable[[dict[RoborockDataProtocol, Any]], None]], Callable[[], None]],
+    online_tracker: OnlineTracker,
     web_api: UserWebApiClient,
     device_cache: DeviceCache,
     map_parser_config: MapParserConfig | None = None,
@@ -458,6 +480,7 @@ def create(
         map_rpc_channel,
         blob_rpc_channel,
         add_dps_listener,
+        online_tracker,
         web_api,
         device_cache,
         map_parser_config,
