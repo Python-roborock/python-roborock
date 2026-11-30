@@ -1,5 +1,6 @@
 """Fixtures for V1 trait tests."""
 
+import logging
 from copy import deepcopy
 from unittest.mock import AsyncMock, Mock
 
@@ -8,6 +9,7 @@ import pytest
 from roborock.data import HomeData, HomeDataDevice, HomeDataProduct, RoborockDockTypeCode, StatusV2, UserData
 from roborock.devices.cache import Cache, DeviceCache, InMemoryCache
 from roborock.devices.device import RoborockDevice
+from roborock.devices.online_tracker import OnlineTracker
 from roborock.devices.traits import v1
 from tests import mock_data
 
@@ -110,6 +112,7 @@ def device_fixture(
             mock_map_rpc_channel,
             mock_blob_rpc_channel,
             Mock(),
+            OnlineTracker(logging.getLogger(__name__)),
             web_api_client,
             device_cache=device_cache,
             region=USER_DATA.region,

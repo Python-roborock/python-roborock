@@ -67,6 +67,11 @@ LOCAL_ENCODER = create_local_encoder(TEST_LOCAL_KEY)
 LOCAL_DECODER = create_local_decoder(TEST_LOCAL_KEY)
 
 
+def build_online_notice(payload: bytes) -> RoborockMessage:
+    """Build the cloud's plain JSON online notice for a device."""
+    return RoborockMessage(protocol=RoborockMessageProtocol.DEVICE_ONLINE, payload=payload)
+
+
 @pytest.fixture(name="mock_mqtt_channel")
 async def setup_mock_mqtt_channel() -> FakeChannel:
     """Mock MQTT channel for testing."""
@@ -839,6 +844,92 @@ async def test_v1_channel_subscribe_failure_is_atomic(
     unsub = await v1_channel.subscribe(callback)
     mock_mqtt_channel.notify_subscribers(TEST_RESPONSE)
     callback.assert_called_once_with(TEST_RESPONSE)
+    unsub()
+
+
+async def test_v1_channel_online_state_from_mqtt(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+) -> None:
+    """Online notices set the state and any other MQTT message means online."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    mock_local_channel.connect.side_effect = RoborockException("Connection failed")
+    seen: list[tuple[RoborockMessage, bool | None]] = []
+    await v1_channel.subscribe(lambda message: seen.append((message, v1_channel.online_tracker.is_online)))
+    dps_listener = Mock()
+    v1_channel.add_dps_listener(dps_listener)
+    assert v1_channel.online_tracker.is_online is None
+
+    offline = build_online_notice(b'{"online":false}')
+    mock_mqtt_channel.notify_subscribers(offline)
+    assert v1_channel.online_tracker.is_online is False
+    # The state is already updated when the device callback runs
+    assert seen == [(offline, False)]
+    dps_listener.assert_not_called()
+
+    mock_mqtt_channel.notify_subscribers(build_online_notice(b"{}"))
+    assert v1_channel.online_tracker.is_online is False
+
+    mock_mqtt_channel.notify_subscribers(TEST_RESPONSE)
+    assert v1_channel.online_tracker.is_online is True
+    assert seen[-1] == (TEST_RESPONSE, True)
+
+
+async def test_v1_channel_online_state_updated_before_dps_listeners(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+) -> None:
+    """DPS listeners already see the device as online."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    await v1_channel.subscribe(Mock())
+    mock_mqtt_channel.notify_subscribers(build_online_notice(b'{"online":false}'))
+    seen: list[bool | None] = []
+    v1_channel.add_dps_listener(lambda _: seen.append(v1_channel.online_tracker.is_online))
+
+    mock_mqtt_channel.notify_subscribers(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.GENERAL_REQUEST,
+            payload=json.dumps({"dps": {"121": 5}}).encode(),
+        )
+    )
+
+    assert seen == [True]
+
+
+async def test_v1_channel_online_state_from_local(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+) -> None:
+    """A local connection and local messages mean online."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    await v1_channel.subscribe(Mock())
+    assert v1_channel.online_tracker.is_online is True
+
+    mock_mqtt_channel.notify_subscribers(build_online_notice(b'{"online":false}'))
+    assert v1_channel.online_tracker.is_online is False
+
+    mock_local_channel.notify_subscribers(TEST_RESPONSE)
+    assert v1_channel.online_tracker.is_online is True
+
+
+async def test_v1_channel_online_state_kept_after_unsubscribe(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+) -> None:
+    """Unsubscribing and resubscribing over MQTT only does not change the state."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    mock_local_channel.connect.side_effect = RoborockException("Connection failed")
+    unsub = await v1_channel.subscribe(Mock())
+    mock_mqtt_channel.notify_subscribers(build_online_notice(b'{"online":false}'))
+
+    unsub()
+    assert v1_channel.online_tracker.is_online is False
+
+    unsub = await v1_channel.subscribe(Mock())
+    assert v1_channel.online_tracker.is_online is False
     unsub()
 
 

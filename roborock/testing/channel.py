@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 from roborock.devices.transport.channel import Channel
+from roborock.exceptions import RoborockConnectionException
 from roborock.mqtt.health_manager import HealthManager
 from roborock.mqtt.session import MqttQos
 from roborock.protocols.v1_protocol import LocalProtocolVersion
@@ -53,6 +54,8 @@ class FakeChannel(Channel):
         self.response_queue: list[RoborockMessage] = []
         self._is_connected = False
         self._is_local = is_local
+        # False refuses connects and reports the channel as not connected.
+        self.reachable = True
 
         # A callback to intercept published messages (e.g., bound simulator handler).
         # Must be asynchronous: Callable[[RoborockMessage], Awaitable[Any]].
@@ -89,6 +92,8 @@ class FakeChannel(Channel):
         self.health_manager = HealthManager(self.restart)
 
     async def _connect(self) -> None:
+        if not self.reachable:
+            raise RoborockConnectionException("Device is unreachable")
         self._is_connected = True
 
     def _close(self) -> None:
@@ -97,12 +102,12 @@ class FakeChannel(Channel):
     @property
     def is_connected(self) -> bool:
         """Return true if connected."""
-        return self._is_connected
+        return self._is_connected and self.reachable
 
     @property
     def is_local_connected(self) -> bool:
         """Return true if locally connected."""
-        return self._is_connected and self._is_local
+        return self.is_connected and self._is_local
 
     async def _publish(self, message: RoborockMessage, qos: MqttQos = MqttQos.AT_MOST_ONCE) -> None:
         """Default publish implementation.

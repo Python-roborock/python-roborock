@@ -1,5 +1,6 @@
 """Tests for the Device class."""
 
+import logging
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -11,6 +12,7 @@ from syrupy import SnapshotAssertion
 from roborock.data import HomeData, NetworkInfo, StatusV2, UserData
 from roborock.devices.cache import DeviceCache, DeviceCacheData, InMemoryCache, NoCache
 from roborock.devices.device import RoborockDevice
+from roborock.devices.online_tracker import OnlineTracker
 from roborock.devices.rpc.v1_channel import V1Channel
 from roborock.devices.traits import v1
 from roborock.devices.traits.v1.common import V1TraitMixin
@@ -58,9 +60,19 @@ def blob_rpc_channel_fixture() -> AsyncMock:
     return AsyncMock()
 
 
+@pytest.fixture(name="online_tracker")
+def online_tracker_fixture() -> OnlineTracker:
+    """Fixture to set up the online state for tests."""
+    return OnlineTracker(logging.getLogger(__name__))
+
+
 @pytest.fixture(autouse=True, name="device")
 def device_fixture(
-    channel: AsyncMock, rpc_channel: AsyncMock, mqtt_rpc_channel: AsyncMock, blob_rpc_channel: AsyncMock
+    channel: AsyncMock,
+    rpc_channel: AsyncMock,
+    mqtt_rpc_channel: AsyncMock,
+    blob_rpc_channel: AsyncMock,
+    online_tracker: OnlineTracker,
 ) -> RoborockDevice:
     """Fixture to set up the device for tests."""
     return RoborockDevice(
@@ -76,6 +88,7 @@ def device_fixture(
             AsyncMock(),
             blob_rpc_channel,
             Mock(),
+            online_tracker,
             AsyncMock(),
             device_cache=DeviceCache(HOME_DATA.devices[0].duid, NoCache()),
             region=USER_DATA.region,
@@ -124,6 +137,23 @@ async def test_connection_status(
     channel.is_local_connected = local_connected
     assert device.is_connected is connected
     assert device.is_local_connected is local_connected
+
+
+def test_online_state(device: RoborockDevice, online_tracker: OnlineTracker) -> None:
+    """The V1 properties expose the online state of the device."""
+    assert device.v1_properties
+    properties = device.v1_properties
+    seen: list[bool | None] = []
+    remove = properties.add_online_listener(lambda: seen.append(properties.is_online))
+    assert properties.is_online is None
+
+    online_tracker.set_online(False)
+    online_tracker.set_online(True)
+    remove()
+    online_tracker.set_online(False)
+
+    assert seen == [False, True]
+    assert properties.is_online is False
 
 
 @pytest.fixture(name="payloads")
@@ -270,6 +300,7 @@ async def test_connect_retries_after_transient_start_failure() -> None:
             AsyncMock(),
             AsyncMock(),
             Mock(),
+            v1_channel.online_tracker,
             AsyncMock(),
             device_cache=device_cache,
             region=USER_DATA.region,
