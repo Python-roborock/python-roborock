@@ -240,7 +240,7 @@ def test_dyad_clean_mode_unknown_code() -> None:
     [
         (RoborockErrorCode, 57),
         (RoborockDockErrorCode, 9),
-        (RoborockInCleaning, 4),
+        (RoborockInCleaning, 5),
         (RoborockFinishReason, 78),
         (RoborockCleanType, 9),
         (RoborockStartType, 999),
@@ -249,3 +249,15 @@ def test_dyad_clean_mode_unknown_code() -> None:
 def test_v1_enum_unknown_code(enum_cls: type[RoborockEnum], code: int) -> None:
     """An unrecognized V1 code falls back to 'unknown' instead of the first member."""
     assert enum_cls(code).name == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (4, "quick_build_map_not_complete"),
+        (11, "segment_zone_clean_not_complete"),
+    ],
+)
+def test_v1_in_cleaning_resume_codes(code: int, name: str) -> None:
+    """The in_cleaning codes for unfinished map building and combined cleans decode by name."""
+    assert RoborockInCleaning(code).name == name
