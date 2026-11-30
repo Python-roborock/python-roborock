@@ -10,7 +10,12 @@ from freezegun import freeze_time
 from roborock.data import DyadScheduleTask
 from roborock.devices.traits.a01 import DyadApi, ZeoApi, create
 from roborock.devices.traits.a01.device_feature import build_force_load_dp_list
-from roborock.roborock_message import RoborockDyadDataProtocol, RoborockMessageProtocol, RoborockZeoProtocol
+from roborock.roborock_message import (
+    RoborockDyadDataProtocol,
+    RoborockMessage,
+    RoborockMessageProtocol,
+    RoborockZeoProtocol,
+)
 from roborock.testing.a01_simulator import DEFAULT_DYAD_PRODUCT
 from tests.fixtures.channel_fixtures import FakeChannel
 from tests.protocols.common import build_a01_message
@@ -29,6 +34,15 @@ def dyad_api_fixture(fake_channel: FakeChannel) -> DyadApi:
 @pytest.fixture(name="zeo_api")
 def zeo_api_fixture(fake_channel: FakeChannel) -> ZeoApi:
     return ZeoApi(fake_channel)  # type: ignore[arg-type]
+
+
+def build_online_notice(online: bool) -> RoborockMessage:
+    """Build the cloud's plain JSON online notice for an A01 device."""
+    return RoborockMessage(
+        protocol=RoborockMessageProtocol.DEVICE_ONLINE,
+        version=b"1.0",
+        payload=json.dumps({"online": online}).encode(),
+    )
 
 
 async def test_dyad_api_query_values(dyad_api: DyadApi, fake_channel: FakeChannel):
@@ -296,6 +310,7 @@ async def test_dyad_query_values_updates_values(dyad_api: DyadApi, fake_channel:
         RoborockDyadDataProtocol.POWER: 80,
     }
     assert dyad_api.last_message_time is not None
+    assert dyad_api.is_online is True
 
 
 async def test_dyad_query_response_does_not_overwrite_newer_push(dyad_api: DyadApi, fake_channel: FakeChannel):
@@ -450,6 +465,52 @@ async def test_dyad_close_stops_tracking(dyad_api: DyadApi, fake_channel: FakeCh
     dyad_api.close()
     fake_channel.notify_subscribers(build_a01_message({209: 50}))
     assert dyad_api.values == {RoborockDyadDataProtocol.POWER: 80}
+
+
+async def test_dyad_online_notice(dyad_api: DyadApi, fake_channel: FakeChannel):
+    updates: list[bool | None] = []
+    dyad_api.add_update_listener(lambda: updates.append(dyad_api.is_online))
+    await dyad_api.start()
+    assert dyad_api.is_online is None
+
+    for online in (False, False, True):
+        fake_channel.notify_subscribers(build_online_notice(online))
+
+    assert updates == [False, True]
+    assert dyad_api.last_message_time is None
+    assert dyad_api.values == {}
+
+
+async def test_dyad_message_means_online(dyad_api: DyadApi, fake_channel: FakeChannel):
+    await dyad_api.start()
+    fake_channel.notify_subscribers(build_a01_message({209: 90}))
+    last_message_time = dyad_api.last_message_time
+    fake_channel.notify_subscribers(build_online_notice(False))
+    assert dyad_api.last_message_time == last_message_time
+    updates: list[bool | None] = []
+    dyad_api.add_update_listener(lambda: updates.append(dyad_api.is_online))
+
+    fake_channel.notify_subscribers(build_a01_message({209: 90}))
+
+    assert updates == [True]
+
+
+async def test_dyad_invalid_online_notice_ignored(dyad_api: DyadApi, fake_channel: FakeChannel):
+    updates: list[None] = []
+    dyad_api.add_update_listener(lambda: updates.append(None))
+    await dyad_api.start()
+
+    fake_channel.notify_subscribers(
+        RoborockMessage(protocol=RoborockMessageProtocol.DEVICE_ONLINE, version=b"1.0", payload=b"{}")
+    )
+
+    assert dyad_api.is_online is None
+    assert updates == []
+
+
+async def test_dyad_cloud_status_does_not_mean_online(fake_channel: FakeChannel):
+    api = create(DEFAULT_DYAD_PRODUCT, fake_channel, device_status={"209": 90})  # type: ignore[arg-type]
+    assert api.is_online is None
 
 
 async def test_zeo_values_track_pushes(zeo_api: ZeoApi, fake_channel: FakeChannel):

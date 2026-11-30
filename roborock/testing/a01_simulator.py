@@ -132,6 +132,18 @@ class A01DeviceSimulator(RoborockDeviceSimulator):
         super().__init__(duid, device_info, product, has_local_channel=False)
         raw_status = status or {}
         self.status: dict[int, Any] = {int(_extract_int_value(k)): _extract_int_value(v) for k, v in raw_status.items()}
+        self._is_online = True
+
+    def set_online(self, online: bool) -> None:
+        """Publish the cloud's online notice. While offline, commands are ignored and no data points are pushed."""
+        self._is_online = online
+        self.mqtt_channel.notify_subscribers(
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.DEVICE_ONLINE,
+                version=b"1.0",
+                payload=json.dumps({"online": online}).encode(),
+            )
+        )
 
     def set_protocol_value(self, protocol: enum.Enum | int, value: Any, push: bool = False) -> None:
         """Set a protocol value in the simulator status.
@@ -148,7 +160,7 @@ class A01DeviceSimulator(RoborockDeviceSimulator):
 
     async def _handle_publish(self, message: RoborockMessage, channel: Any) -> None:
         """Process incoming A01 encrypted payload and respond."""
-        if not message.payload:
+        if not self._is_online or not message.payload:
             return
 
         try:
@@ -184,6 +196,8 @@ class A01DeviceSimulator(RoborockDeviceSimulator):
 
     def push_dps(self, dps_updates: dict[int, Any]) -> None:
         """Push encrypted A01 status datapoint updates to subscribers."""
+        if not self._is_online:
+            return
         msg = encode_mqtt_payload(dps_updates)  # type: ignore[arg-type]
         msg.protocol = RoborockMessageProtocol.RPC_RESPONSE
         self.mqtt_channel.notify_subscribers(msg)

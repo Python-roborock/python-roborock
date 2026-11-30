@@ -17,7 +17,9 @@ The API provides these methods:
 3.  **values**: The latest known state, merged from query responses and unsolicited
     pushes in arrival order.
 4.  **add_update_listener(callback)**: Registers a callback invoked whenever `values`
-    changes; read `values` from the callback to get the updated state.
+    or `is_online` changes; read them from the callback to get the updated state.
+5.  **is_online**: Whether the device is online, from the cloud's online notices and the device's data
+    messages. It is `None` until one of them arrives; the cloud status does not set it.
 
 The device pushes only the data points that changed, so `values` is the merged view
 of everything seen so far. State tracking is active once the device is connected
@@ -83,6 +85,7 @@ from roborock.devices.traits.common import TraitUpdateListener
 from roborock.devices.transport.mqtt_channel import MqttChannel
 from roborock.exceptions import RoborockException
 from roborock.protocols.a01_protocol import decode_datapoint_value, decode_rpc_response
+from roborock.protocols.online_notice import decode_online_notice
 from roborock.roborock_message import (
     RoborockDyadDataProtocol,
     RoborockMessage,
@@ -232,7 +235,7 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
 
     Query responses and unsolicited pushes both arrive on the same MQTT topic,
     so a single subscription merges every decoded message into `values` in
-    arrival order. Update listeners are notified whenever a value changes.
+    arrival order. Update listeners are notified whenever a value or `is_online` changes.
     """
 
     def __init__(self, channel: MqttChannel, initial_status: dict[int, Any] | None = None) -> None:
@@ -242,6 +245,7 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
         self._values: dict[_P, Any] = {}
         self._unsub: Callable[[], None] | None = None
         self._last_message_time: datetime | None = None
+        self._is_online: bool | None = None
         if initial_status:
             self._merge_values(self._decode_datapoints(initial_status))
 
@@ -263,12 +267,17 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
     def last_message_time(self) -> datetime | None:
         """Time the last message was received from the device.
 
-        Updated on every decoded message, even when no value changed: idle
+        Updated on every decoded data message, even when no value changed: idle
         devices push an identical heartbeat, so this is the liveness signal
         even when `values` stays the same and update listeners stay silent.
-        The initial cloud status snapshot does not count as a message.
+        Online notices and the initial cloud status snapshot do not update it.
         """
         return self._last_message_time
+
+    @property
+    def is_online(self) -> bool | None:
+        """Whether the device is online, or None until the cloud's online notice or a data message arrives."""
+        return self._is_online
 
     async def start(self) -> None:
         """Subscribe to the device state topic and start tracking `values`."""
@@ -291,7 +300,10 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
         """Convert raw datapoints to typed values, skipping unknown codes."""
 
     def _on_message(self, message: RoborockMessage) -> None:
-        """Handle a message on the device topic (query response or push)."""
+        """Handle a message on the device topic (online notice, query response or push)."""
+        if message.protocol == RoborockMessageProtocol.DEVICE_ONLINE:
+            self._on_online_notice(message)
+            return
         if message.protocol != RoborockMessageProtocol.RPC_RESPONSE:
             return
         try:
@@ -300,7 +312,16 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
             _LOGGER.debug("Dropped malformed push message", exc_info=True)
             return
         self._last_message_time = datetime.now(UTC)
-        self._merge_values(self._decode_datapoints(datapoints))
+        self._merge_values(self._decode_datapoints(datapoints), online=True)
+
+    def _on_online_notice(self, message: RoborockMessage) -> None:
+        """Record the online state from the cloud's notice. It is not from the device: keep `last_message_time`."""
+        try:
+            online = decode_online_notice(message)
+        except RoborockException:
+            _LOGGER.debug("Dropped malformed online notice", exc_info=True)
+            return
+        self._merge_values({}, online=online)
 
     def _merge_query_response(self, values: dict[_P, Any]) -> None:
         """Record a successful query response when there is no subscription.
@@ -312,10 +333,10 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
         if self._unsub is not None:
             return
         self._last_message_time = datetime.now(UTC)
-        self._merge_values(values)
+        self._merge_values(values, online=True)
 
-    def _merge_values(self, values: dict[_P, Any]) -> None:
-        """Merge decoded values into the cache and notify on change."""
+    def _merge_values(self, values: dict[_P, Any], online: bool | None = None) -> None:
+        """Merge decoded values and the online state into the cache, notifying once if either changed."""
         changed = False
         for protocol, value in values.items():
             if value is None:
@@ -323,6 +344,9 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
             if protocol not in self._values or self._values[protocol] != value:
                 self._values[protocol] = value
                 changed = True
+        if online is not None and online != self._is_online:
+            self._is_online = online
+            changed = True
         if changed:
             self._notify_update()
 

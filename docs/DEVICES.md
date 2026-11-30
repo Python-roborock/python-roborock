@@ -16,7 +16,8 @@ Cloud and Network.
         *   Use `device.v1_properties.command.send()` for raw commands (start/stop).
     *   **Washers (A01)**: Use `device.dyad` or `device.zeo` for Dyad/Zeo devices.
         *   Read `api.values` for the latest known state, merged from query responses and unsolicited pushes.
-        *   Use `api.add_update_listener(callback)` to be notified when `values` changes.
+        *   Use `api.add_update_listener(callback)` to be notified when `values` or `api.is_online` changes.
+        *   `api.is_online` follows an online notice that the Roborock cloud (not the device) sends when it loses or regains the device, for example on sleep, wake or a network drop (seen on a Dyad F25 Ultra, not yet on Zeo). Any data message also sets it to `True`. After waking, Dyad devices do not send their state by themselves.
         *   Use `await api.query_values([...])` to poll specific data points.
         *   Use `await api.set_value(protocol, value)` to control.
     *   **Vacuums (B01 Q10)**: Use `device.b01_q10_properties` for Q10 series devices.
