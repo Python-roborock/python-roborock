@@ -336,6 +336,10 @@ class RoborockB01Props(StrEnum):
     SERIAL_NUMBER = "serial_number"
     RECOMMEND = "recommend"
     ADD_SWEEP_STATUS = "add_sweep_status"
+    # Settable individually via prop.set. A direct prop.get returns them top-level;
+    # they are also reported nested under ``privacy``.
+    CARPET_TURBO = "carpet_turbo"
+    CARPET_AVOID = "carpet_avoid"
 
 
 ROBOROCK_DATA_STATUS_PROTOCOL = [
