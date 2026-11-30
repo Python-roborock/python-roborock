@@ -249,3 +249,27 @@ def test_dyad_clean_mode_unknown_code() -> None:
 def test_v1_enum_unknown_code(enum_cls: type[RoborockEnum], code: int) -> None:
     """An unrecognized V1 code falls back to 'unknown' instead of the first member."""
     assert enum_cls(code).name == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_member"),
+    [
+        (37, RoborockStateCode.dancing_mode),
+        (38, RoborockStateCode.sorting_items),
+        (39, RoborockStateCode.remote_control_to_pick_up),
+        (41, RoborockStateCode.retracting_the_arm),
+    ],
+)
+def test_roborock_state_code_g20s_ultra_and_g30_space(
+    code: int,
+    expected_member: RoborockStateCode,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """State codes for G20S Ultra and G30 Space decode without warnings."""
+    completed_warnings.clear()
+    with caplog.at_level(logging.WARNING):
+        state = RoborockStateCode(code)
+        assert state is expected_member
+        assert state.value == code
+        assert state.display_name == expected_member.name
+    assert "Missing RoborockStateCode" not in caplog.text

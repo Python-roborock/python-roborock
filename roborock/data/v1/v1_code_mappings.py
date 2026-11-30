@@ -474,6 +474,10 @@ class RoborockStateCode(RoborockEnum):
     patrol = 32
     attaching_the_mop = 33  # on g20s ultra
     detaching_the_mop = 34  # on g20s ultra
+    dancing_mode = 37  # on g20s ultra and g30 space
+    sorting_items = 38  # on g30 space
+    remote_control_to_pick_up = 39  # on g30 space
+    retracting_the_arm = 41  # on g30 space, retracting the robotic arm
     charging_complete = 100
     device_offline = 101
     locked = 103
