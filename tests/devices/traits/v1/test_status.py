@@ -2,7 +2,7 @@
 
 import asyncio
 import warnings
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from typing import cast
 from unittest.mock import AsyncMock, Mock, call
 
@@ -13,6 +13,7 @@ from roborock import (
     CleanRoutes,
     VacuumModes,
     WaterModes,
+    get_clean_sequence_parameters,
     get_cleaning_mode_parameters,
     get_current_cleaning_mode,
     get_water_slide_mode_name,
@@ -1324,25 +1325,6 @@ async def test_read_back_notifies_status_listeners(status_trait: StatusTrait, mo
     assert status_trait.mop_mode == 301
     assert listener.call_count == 2
 
-@pytest.mark.parametrize(
-    ("seq_type", "expected"),
-    [(1, True), (0, False), (None, None)],
-)
-def test_clean_then_mop(seq_type: int | None, expected: bool | None) -> None:
-    """seq_type reports whether the device vacuums before mopping."""
-    status_trait = _create_cleaning_mode_status_trait(is_clean_then_mop_mode_supported=True)
-    status_trait.seq_type = seq_type
-
-    assert status_trait.clean_then_mop is expected
-
-
-def test_clean_then_mop_unsupported_device() -> None:
-    """A device without the feature reports None even if it sends seq_type."""
-    status_trait = _create_cleaning_mode_status_trait(is_clean_then_mop_mode_supported=False)
-    status_trait.seq_type = 0
-
-    assert status_trait.clean_then_mop is None
-
 
 def test_status_parses_seq_type() -> None:
     """seq_type is read from the device status payload.
@@ -1403,6 +1385,25 @@ def test_current_cleaning_mode_clean_then_mop(
     assert status_trait.current_cleaning_mode == expected_mode
 
 
+VACUUM_STATE = {"fan_power": 102, "water_box_mode": 200, "mop_mode": 300, "seq_type": 0}
+VAC_THEN_MOP_STATE = {"fan_power": 102, "water_box_mode": 235, "mop_mode": 300, "seq_type": 1}
+
+
+def _create_clean_then_mop_status_trait(
+    mock_rpc_channel: AsyncMock, state: Mapping[str, int | None], **feature_overrides: bool
+) -> StatusTrait:
+    """Create a water-slide status trait with clean then mop, loaded with ``state``."""
+    status_trait = _create_cleaning_mode_status_trait(
+        is_water_slide_mode_supported=True,
+        is_clean_then_mop_mode_supported=True,
+        **feature_overrides,
+    )
+    status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
+    for key, value in state.items():
+        setattr(status_trait, key, value)
+    return status_trait
+
+
 @pytest.mark.parametrize(
     ("ctm_with_repeat", "expected_sequence"),
     [
@@ -1415,28 +1416,21 @@ async def test_set_cleaning_mode_vac_then_mop(
     ctm_with_repeat: bool,
     expected_sequence: dict[str, int],
 ) -> None:
-    """VAC_THEN_MOP writes vacuum-and-mop motor settings, then enables the sequence."""
-    status_trait = _create_cleaning_mode_status_trait(
-        is_water_slide_mode_supported=True,
-        is_clean_then_mop_mode_supported=True,
-        is_ctm_with_repeat_supported=ctm_with_repeat,
+    """VAC_THEN_MOP is sent as one sequence request that carries the motor settings, like the app."""
+    status_trait = _create_clean_then_mop_status_trait(
+        mock_rpc_channel, VACUUM_STATE, is_ctm_with_repeat_supported=ctm_with_repeat
     )
-    status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
-    status_trait.seq_type = 0
-    event = asyncio.Event()
-    unsubscribe = status_trait.add_update_listener(event.set)
+    seen: list[CleaningMode | None] = []
+    unsubscribe = status_trait.add_update_listener(lambda: seen.append(status_trait.current_cleaning_mode))
 
     await status_trait.set_cleaning_mode(CleaningMode.VAC_THEN_MOP)
 
-    assert mock_rpc_channel.send_command.call_args_list == [
-        call(
-            RoborockCommand.SET_CLEAN_MOTOR_MODE,
-            params=[{"fan_power": 102, "water_box_mode": 235, "mop_mode": 300}],
-        ),
-        call(RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE, params=expected_sequence),
-    ]
-    assert status_trait.clean_then_mop is True
-    assert event.is_set()
+    mock_rpc_channel.send_command.assert_called_once_with(
+        RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE, params=expected_sequence
+    )
+    # Listeners see the whole new state, not seq_type alone on top of the old water mode.
+    assert seen == [CleaningMode.VAC_THEN_MOP]
+    assert status_trait.current_cleaning_mode == CleaningMode.VAC_THEN_MOP
     unsubscribe()
 
 
@@ -1453,37 +1447,51 @@ async def test_set_cleaning_mode_clears_clean_then_mop(
     cleaning_mode: CleaningMode,
     motor_params: dict[str, int],
 ) -> None:
-    """Switching away from VAC_THEN_MOP turns the sequence off, like the app does."""
-    status_trait = _create_cleaning_mode_status_trait(
-        is_water_slide_mode_supported=True,
-        is_clean_then_mop_mode_supported=True,
-        is_ctm_with_repeat_supported=True,
+    """Switching away from VAC_THEN_MOP turns the sequence off in the same request, like the app."""
+    status_trait = _create_clean_then_mop_status_trait(
+        mock_rpc_channel, VAC_THEN_MOP_STATE, is_ctm_with_repeat_supported=True
     )
-    status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
-    status_trait.seq_type = 1
+    seen: list[CleaningMode | None] = []
+    unsubscribe = status_trait.add_update_listener(lambda: seen.append(status_trait.current_cleaning_mode))
 
     await status_trait.set_cleaning_mode(cleaning_mode)
 
-    assert mock_rpc_channel.send_command.call_args_list == [
-        call(RoborockCommand.SET_CLEAN_MOTOR_MODE, params=[motor_params]),
-        call(RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE, params={"type": 0, **motor_params}),
-    ]
-    assert status_trait.clean_then_mop is False
+    mock_rpc_channel.send_command.assert_called_once_with(
+        RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE, params={**motor_params, "type": 0}
+    )
+    assert seen == [cleaning_mode]
+    assert status_trait.current_cleaning_mode == cleaning_mode
+    assert status_trait.seq_type == 0
+    unsubscribe()
 
 
-@pytest.mark.parametrize(("clean_then_mop_supported", "seq_type"), [(True, 0), (True, None), (False, None)])
+async def test_set_cleaning_mode_clears_unloaded_sequence(mock_rpc_channel: AsyncMock) -> None:
+    """Before the first refresh the sequence may be on, so it is cleared rather than assumed off."""
+    status_trait = _create_clean_then_mop_status_trait(
+        mock_rpc_channel, {"fan_power": None, "water_box_mode": None, "mop_mode": None, "seq_type": None}
+    )
+
+    await status_trait.set_cleaning_mode(CleaningMode.VAC_AND_MOP)
+
+    mock_rpc_channel.send_command.assert_called_once_with(
+        RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE,
+        params={"fan_power": 102, "water_box_mode": 235, "mop_mode": 300, "type": 0},
+    )
+    assert status_trait.current_cleaning_mode == CleaningMode.VAC_AND_MOP
+
+
+@pytest.mark.parametrize("clean_then_mop_supported", [True, False])
 async def test_set_cleaning_mode_leaves_sequence_alone(
     mock_rpc_channel: AsyncMock,
     clean_then_mop_supported: bool,
-    seq_type: int | None,
 ) -> None:
-    """Only the motor modes are written when the sequence is already off or unsupported."""
+    """Only the motor modes are written when the sequence is known to be off or is unsupported."""
     status_trait = _create_cleaning_mode_status_trait(
         is_water_slide_mode_supported=True,
         is_clean_then_mop_mode_supported=clean_then_mop_supported,
     )
     status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
-    status_trait.seq_type = seq_type
+    status_trait.seq_type = 0 if clean_then_mop_supported else None
 
     await status_trait.set_cleaning_mode(CleaningMode.VAC_AND_MOP)
 
@@ -1491,6 +1499,83 @@ async def test_set_cleaning_mode_leaves_sequence_alone(
         RoborockCommand.SET_CLEAN_MOTOR_MODE,
         params=[{"fan_power": 102, "water_box_mode": 235, "mop_mode": 300}],
     )
+
+
+@pytest.mark.parametrize(
+    ("cleaning_mode", "motor_params"),
+    [
+        (CleaningMode.CUSTOM, {"fan_power": 106, "water_box_mode": 204, "mop_mode": 302}),
+        (CleaningMode.SMART_MODE, {"fan_power": 110, "water_box_mode": 209, "mop_mode": 306}),
+    ],
+)
+async def test_set_cleaning_mode_custom_and_smart_skip_sequence(
+    mock_rpc_channel: AsyncMock,
+    cleaning_mode: CleaningMode,
+    motor_params: dict[str, int],
+) -> None:
+    """CUSTOM and SMART_MODE never send their placeholder codes in a sequence request.
+
+    They take priority over the cleaning order when the mode is read back, so the
+    order can stay as it is.
+    """
+    status_trait = _create_cleaning_mode_status_trait(
+        is_clean_then_mop_mode_supported=True,
+        is_smart_clean_mode_set_supported=True,
+    )
+    status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
+    status_trait.seq_type = 1
+
+    await status_trait.set_cleaning_mode(cleaning_mode)
+
+    mock_rpc_channel.send_command.assert_called_once_with(RoborockCommand.SET_CLEAN_MOTOR_MODE, params=[motor_params])
+    assert (
+        get_current_cleaning_mode(
+            motor_params["fan_power"],
+            motor_params["water_box_mode"],
+            motor_params["mop_mode"],
+            status_trait._device_features_trait,
+            seq_type=1,
+        )
+        == cleaning_mode
+    )
+
+
+@pytest.mark.parametrize(
+    ("cleaning_mode", "expected"),
+    [
+        (CleaningMode.VAC_THEN_MOP, {"fan_power": 102, "water_box_mode": 235, "mop_mode": 300, "type": 1, "repeat": 1}),
+        (CleaningMode.VAC_AND_MOP, {"fan_power": 102, "water_box_mode": 235, "mop_mode": 300, "type": 0}),
+        (CleaningMode.VACUUM, {"fan_power": 102, "water_box_mode": 200, "mop_mode": 300, "type": 0}),
+    ],
+)
+def test_get_clean_sequence_parameters(cleaning_mode: CleaningMode, expected: dict[str, int]) -> None:
+    """The sequence payload derives the motor settings from the mode itself."""
+    features = _create_cleaning_mode_status_trait(
+        is_water_slide_mode_supported=True,
+        is_clean_then_mop_mode_supported=True,
+        is_ctm_with_repeat_supported=True,
+    )._device_features_trait
+
+    assert get_clean_sequence_parameters(cleaning_mode, features) == expected
+
+
+@pytest.mark.parametrize(
+    ("cleaning_mode", "feature_overrides"),
+    [
+        (CleaningMode.VAC_THEN_MOP, {"is_clean_then_mop_mode_supported": False}),
+        (CleaningMode.CUSTOM, {"is_clean_then_mop_mode_supported": True}),
+        (
+            CleaningMode.SMART_MODE,
+            {"is_clean_then_mop_mode_supported": True, "is_smart_clean_mode_set_supported": True},
+        ),
+    ],
+)
+def test_get_clean_sequence_parameters_rejects(cleaning_mode: CleaningMode, feature_overrides: dict[str, bool]) -> None:
+    """Unsupported devices, and modes made of placeholder codes, have no sequence payload."""
+    features = _create_cleaning_mode_status_trait(**feature_overrides)._device_features_trait
+
+    with pytest.raises(RoborockUnsupportedFeature):
+        get_clean_sequence_parameters(cleaning_mode, features)
 
 
 async def test_set_cleaning_mode_vac_then_mop_unsupported(mock_rpc_channel: AsyncMock) -> None:

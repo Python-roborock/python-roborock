@@ -88,7 +88,9 @@ class CleaningMode(StrEnum):
     """Vacuum first with the mop pads detached, then return for the pads and mop.
 
     Uses the same motor settings as `VAC_AND_MOP`; the order is a separate
-    device setting (`seq_type`) that the app writes alongside them.
+    device setting (`seq_type`) that the app writes alongside them. Some firmware
+    clears the order when a job ends, so the mode can read as `VAC_AND_MOP` again
+    after a run.
     """
     MOP = "mop"
     CUSTOM = "custom"
@@ -324,22 +326,23 @@ def get_cleaning_mode_parameters(cleaning_mode: CleaningMode, features: DeviceFe
     return [params]
 
 
-def get_clean_sequence_parameters(
-    cleaning_mode: CleaningMode,
-    motor_params: dict[str, int],
-    features: DeviceFeatures,
-) -> dict[str, int]:
+def get_clean_sequence_parameters(cleaning_mode: CleaningMode, features: DeviceFeatures) -> dict[str, int]:
     """Get the `app_set_clean_sequence_type` payload for a high-level cleaning mode.
 
-    The firmware requires the motor settings (`fan_power`, `water_box_mode` and
-    `mop_mode`) in the request, so `motor_params` should be the values just sent
-    with `set_clean_motor_mode`. The app adds `repeat: 1` when enabling the
-    sequence on devices with `is_ctm_with_repeat_supported`.
+    The request carries the mode's motor settings (the same values as
+    `get_cleaning_mode_parameters`) together with the cleaning order, which is
+    enabled for `CleaningMode.VAC_THEN_MOP` and cleared for the other modes. The
+    app adds `repeat: 1` when enabling it on devices with
+    `is_ctm_with_repeat_supported`. `CUSTOM` and `SMART_MODE` are rejected: their
+    motor codes are placeholders that this request is not known to accept.
     """
     if not features.is_clean_then_mop_mode_supported:
         raise RoborockUnsupportedFeature("Clean then mop is not supported")
+    if cleaning_mode in (CleaningMode.CUSTOM, CleaningMode.SMART_MODE):
+        raise RoborockUnsupportedFeature(f"Cleaning mode {cleaning_mode.value!r} cannot set the cleaning order")
+    motor_params = get_cleaning_mode_parameters(cleaning_mode, features)[0]
     enabled = cleaning_mode == CleaningMode.VAC_THEN_MOP
-    params = {"type": SEQ_TYPE_CLEAN_THEN_MOP if enabled else 0, **motor_params}
+    params = {**motor_params, "type": SEQ_TYPE_CLEAN_THEN_MOP if enabled else 0}
     if enabled and features.is_ctm_with_repeat_supported:
         params["repeat"] = 1
     return params
