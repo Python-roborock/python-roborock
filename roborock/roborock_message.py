@@ -25,9 +25,9 @@ class RoborockDataProtocol(RoborockEnum):
     BATTERY = 122
     FAN_POWER = 123
     WATER_BOX_MODE = 124
-    MAIN_BRUSH_WORK_TIME = 125
-    SIDE_BRUSH_WORK_TIME = 126
-    FILTER_WORK_TIME = 127
+    MAIN_BRUSH_WORK_TIME = 125  # remaining life percentage (0-100), schema code main_brush_life
+    SIDE_BRUSH_WORK_TIME = 126  # remaining life percentage (0-100), schema code side_brush_life
+    FILTER_WORK_TIME = 127  # remaining life percentage (0-100), schema code filter_life
     ADDITIONAL_PROPS = 128
     TASK_COMPLETE = 130
     TASK_CANCEL_LOW_POWER = 131
