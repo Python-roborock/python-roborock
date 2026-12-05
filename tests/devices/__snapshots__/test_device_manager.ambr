@@ -233,6 +233,7 @@
             'isBackWashNewSmartSupported': False,
             'isCancelOneTimeSweepThenMopSupported': False,
             'isCarefulSlowMopSupported': False,
+            'isCarpetBoostSupported': True,
             'isCarpetCustomCleanSupported': False,
             'isCarpetDeepCleanSupported': False,
             'isCarpetLongHairedExSupported': False,
