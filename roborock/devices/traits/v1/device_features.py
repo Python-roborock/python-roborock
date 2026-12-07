@@ -103,8 +103,10 @@ class DeviceFeaturesTrait(DeviceFeatures, common.V1TraitMixin):
         ever change with a firmware update, so caching is appropriate.
         """
         cache_data = await self._device_cache.get()
-        if cache_data.device_features is not None:
-            common.merge_trait_values(self, cache_data.device_features)
+        cached = cache_data.device_features
+        # Features unpickled from an older version lack newer fields; rediscover rather than merge them as None.
+        if cached is not None and all(hasattr(cached, field.name) for field in fields(DeviceFeatures)):
+            common.merge_trait_values(self, cached)
             return
         # Save cached device features
         await super().refresh()
