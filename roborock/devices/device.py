@@ -232,19 +232,27 @@ class RoborockDevice(ABC, TraitsMixin):
                 await self._connect_task
             except asyncio.CancelledError:
                 pass
-        if self.v1_properties is not None:
-            self.v1_properties.close()
-        if self.b01_q10_properties is not None:
-            await self.b01_q10_properties.close()
-        if self.b01_q7_properties is not None:
-            await self.b01_q7_properties.close()
-        if self.zeo is not None:
-            self.zeo.close()
-        if self.dyad is not None:
-            self.dyad.close()
-        if self._unsub:
-            self._unsub()
-            self._unsub = None
+        try:
+            if self.v1_properties is not None:
+                try:
+                    if self.v1_properties.camera is not None:
+                        await self.v1_properties.camera.close()
+                except RoborockException:
+                    self._logger.debug("Camera cleanup failed during device close")
+                finally:
+                    self.v1_properties.close()
+            if self.b01_q10_properties is not None:
+                await self.b01_q10_properties.close()
+            if self.b01_q7_properties is not None:
+                await self.b01_q7_properties.close()
+            if self.zeo is not None:
+                self.zeo.close()
+            if self.dyad is not None:
+                self.dyad.close()
+        finally:
+            if self._unsub:
+                self._unsub()
+                self._unsub = None
 
     def _on_message(self, message: RoborockMessage) -> None:
         """Handle incoming messages from the device."""
