@@ -3,6 +3,7 @@ V1:
       - any-glob-to-any-file:
           - roborock/**/v1/**
           - roborock/**/v1_*.py
+          - roborock/map/map_parser.py
           - tests/**/v1/**
           - tests/**/test_v1_*.py
 
@@ -11,6 +12,7 @@ Q10:
       - any-glob-to-any-file:
           - roborock/**/*q10*/**
           - roborock/**/*q10*
+          - roborock/map/b01_grid_layers.py
           - tests/**/*q10*/**
           - tests/**/*q10*
 
@@ -19,6 +21,7 @@ Q7:
       - any-glob-to-any-file:
           - roborock/**/*q7*/**
           - roborock/**/*q7*
+          - roborock/map/b01_grid_layers.py
           - roborock/map/b01_map_parser.py
           - roborock/map/proto/b01_scmap*
           - tests/**/*q7*/**
@@ -54,4 +57,6 @@ documentation:
 github_actions:
   - changed-files:
       - any-glob-to-any-file:
-          - .github/**
+          - .github/workflows/**
+          - .github/dependabot.yml
+          - .github/labeler.yml
