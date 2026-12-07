@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.39.1 (2026-12-07)
+
+### Bug Fixes
+
+- **v1**: Gate obstacle photos on camera hardware
+  ([#1030](https://github.com/Python-roborock/python-roborock/pull/1030),
+  [`94884a3`](https://github.com/Python-roborock/python-roborock/commit/94884a37b9133ea9109f2db3ba8b04b5c17298da))
+
+
 ## v7.39.0 (2026-12-07)
 
 ### Bug Fixes
