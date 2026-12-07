@@ -331,6 +331,7 @@
             'isNoNeedCarpetPressSetSupported': False,
             'isNonePureCleanMopWithMaxPlus': False,
             'isObjectDetectCheckSupported': False,
+            'isObstaclePhotoSupported': True,
             'isOfflineMapSupported': False,
             'isOptimizeBatterySupported': False,
             'isOrderCleanSupported': True,

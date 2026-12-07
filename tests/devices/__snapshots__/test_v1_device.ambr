@@ -365,6 +365,7 @@
         'isNoNeedCarpetPressSetSupported': False,
         'isNonePureCleanMopWithMaxPlus': False,
         'isObjectDetectCheckSupported': False,
+        'isObstaclePhotoSupported': True,
         'isOfflineMapSupported': False,
         'isOptimizeBatterySupported': False,
         'isOrderCleanSupported': True,
@@ -534,7 +535,7 @@
   })
 # ---
 # name: test_device_trait_command_parsing[dnd]
-  DoNotDisturbTrait(start_hour=22, start_minute=0, end_hour=8, end_minute=0, enabled=1)
+  DoNotDisturbTrait(start_hour=22, start_minute=0, end_hour=8, end_minute=0, enabled=1, actions=None)
 # ---
 # name: test_device_trait_command_parsing[dnd].1
   dict({
@@ -866,6 +867,7 @@
         'isNoNeedCarpetPressSetSupported': False,
         'isNonePureCleanMopWithMaxPlus': False,
         'isObjectDetectCheckSupported': False,
+        'isObstaclePhotoSupported': True,
         'isOfflineMapSupported': False,
         'isOptimizeBatterySupported': False,
         'isOrderCleanSupported': True,
@@ -1374,6 +1376,7 @@
         'isNoNeedCarpetPressSetSupported': False,
         'isNonePureCleanMopWithMaxPlus': False,
         'isObjectDetectCheckSupported': False,
+        'isObstaclePhotoSupported': True,
         'isOfflineMapSupported': False,
         'isOptimizeBatterySupported': False,
         'isOrderCleanSupported': True,
@@ -1852,6 +1855,7 @@
         'isNoNeedCarpetPressSetSupported': False,
         'isNonePureCleanMopWithMaxPlus': False,
         'isObjectDetectCheckSupported': False,
+        'isObstaclePhotoSupported': True,
         'isOfflineMapSupported': False,
         'isOptimizeBatterySupported': False,
         'isOrderCleanSupported': True,

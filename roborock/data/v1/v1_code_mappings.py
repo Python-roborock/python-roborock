@@ -55,6 +55,8 @@ class RoborockInCleaning(RoborockEnum):
     global_clean_not_complete = 1
     zone_clean_not_complete = 2
     segment_clean_not_complete = 3
+    quick_build_map_not_complete = 4
+    segment_zone_clean_not_complete = 11  # Rooms and zones cleaned in one task
 
 
 class RoborockCleanType(RoborockEnum):

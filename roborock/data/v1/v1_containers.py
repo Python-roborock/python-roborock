@@ -280,8 +280,26 @@ class StatusV2(RoborockBase):
 
 
 @dataclass
+class DnDTimerActions(RoborockBase):
+    """Optional actions applied while DND is active, as reported by `get_dnd_timer`."""
+
+    resume: bool | None = None
+    """True when the disable auto top up option is enabled for DND."""
+    vol: bool | None = None
+    """True when the quieten voice alerts option is enabled for DND."""
+    led: bool | None = None
+    """True when the dim indicator lights option is enabled for DND."""
+    dust: bool | None = None
+    """True when the disable auto emptying option is enabled for DND."""
+    dry: bool | None = None
+    """True when the disable auto drying option is enabled for DND."""
+
+
+@dataclass
 class DnDTimer(RoborockBaseTimer):
     """DnDTimer"""
+
+    actions: DnDTimerActions | None = None
 
 
 @dataclass

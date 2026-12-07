@@ -2,6 +2,34 @@
 
 <!-- version list -->
 
+## v7.39.1 (2026-12-07)
+
+### Bug Fixes
+
+- **v1**: Gate obstacle photos on camera hardware
+  ([#1030](https://github.com/Python-roborock/python-roborock/pull/1030),
+  [`94884a3`](https://github.com/Python-roborock/python-roborock/commit/94884a37b9133ea9109f2db3ba8b04b5c17298da))
+
+
+## v7.39.0 (2026-12-07)
+
+### Bug Fixes
+
+- Decode V1 in_cleaning codes for map building and room + zone cleans
+  ([#1097](https://github.com/Python-roborock/python-roborock/pull/1097),
+  [`aeb96b7`](https://github.com/Python-roborock/python-roborock/commit/aeb96b753d503d9261ac18adf4a586e457d0ff67))
+
+### Features
+
+- Add Q7 carpet settings and map names
+  ([#1040](https://github.com/Python-roborock/python-roborock/pull/1040),
+  [`7b11cc2`](https://github.com/Python-roborock/python-roborock/commit/7b11cc20bf405996d98161244ec2f08ad2c1d0e0))
+
+- **v1**: Expose DND action flags from get_dnd_timer
+  ([#1087](https://github.com/Python-roborock/python-roborock/pull/1087),
+  [`e931039`](https://github.com/Python-roborock/python-roborock/commit/e9310399690745e4787b4c7ca9c79570582ade87))
+
+
 ## v7.38.0 (2026-11-29)
 
 ### Bug Fixes

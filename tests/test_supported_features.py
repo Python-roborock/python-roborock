@@ -433,6 +433,29 @@ def test_map_segment_support_from_model(product_nickname: RoborockProductNicknam
     assert device_features.is_map_segment_supported is expected
 
 
+@pytest.mark.parametrize(
+    ("product_nickname", "expected"),
+    [
+        (RoborockProductNickname.QUINN, False),  # CAMERA_SINGLELINE
+        (RoborockProductNickname.PEARL, False),  # CAMERA_SINGLELINE
+        (RoborockProductNickname.TOPAZSV, True),  # CAMERA_RGB
+        (RoborockProductNickname.TANOSV, True),  # CAMERA_DOUBLERGB
+        (RoborockProductNickname.ULTRON, True),  # CAMERA_DUALLINE
+        (None, False),
+    ],
+)
+def test_obstacle_photo_support_from_camera(product_nickname: RoborockProductNickname | None, expected: bool) -> None:
+    """Test obstacle photos need camera hardware, not just obstacle recognition."""
+    device_features = DeviceFeatures.from_feature_flags(
+        new_feature_info=0,
+        new_feature_info_str="",
+        feature_info=[],
+        product_nickname=product_nickname,
+    )
+
+    assert device_features.is_obstacle_photo_supported is expected
+
+
 @pytest.mark.parametrize("product_nickname", [RoborockProductNickname.RUBYSC, RoborockProductNickname.RUBYPLUS])
 def test_map_segment_support_from_feature_id(product_nickname: RoborockProductNickname) -> None:
     """Test RubySC and RubyPlus support map segments when they report robotFeatures 116."""
