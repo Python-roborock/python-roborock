@@ -648,3 +648,21 @@ class CollisionAvoidStatus(RoborockBase):
     """Collision avoidance setting, as returned by GET_COLLISION_AVOID_STATUS."""
 
     status: int | None = None
+
+
+@dataclass
+class CarpetBoost(RoborockBase):
+    """Carpet boost (`get_carpet_mode`) on/off state."""
+
+    enabled: bool | None = None
+
+
+@dataclass
+class CarpetBoostSettings(RoborockBase):
+    """Full `get_carpet_mode`/`set_carpet_mode` payload: the boost flag plus motor tuning values."""
+
+    enable: int
+    current_integral: int
+    current_high: int
+    current_low: int
+    stall_time: int
