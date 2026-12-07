@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.40.0 (2026-12-07)
+
+### Features
+
+- Add missing RoborockStateCode values for G20S Ultra and G30 Space
+  ([#1096](https://github.com/Python-roborock/python-roborock/pull/1096),
+  [`4888a92`](https://github.com/Python-roborock/python-roborock/commit/4888a925c2afcfe2d807b36a5572a9e37cc5aade))
+
+
 ## v7.39.1 (2026-12-07)
 
 ### Bug Fixes
