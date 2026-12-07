@@ -14,9 +14,12 @@ Cloud and Network.
         *   The `status` trait also updates from values the robot pushes on its own (fan power, water, state, battery). Register `device.v1_properties.status.add_update_listener(cb)` to be notified. After a pushed fan power or water change the library reads the full status back once, because water on water-slider models is pushed as a legacy level code and the mop route is never pushed.
         *   A change of only the mop route made in the Roborock app is not pushed, so it shows up with the next `await device.v1_properties.status.refresh()`.
         *   Use `device.v1_properties.command.send()` for raw commands (start/stop).
+        *   `device.v1_properties.is_online` tells whether the robot is online. It is `None` until something arrives. The Roborock cloud's online notice sets it to what the notice says; any other message, or a local connection, means online. It is the last thing heard: a lost local connection or cloud session does not change it. Register `device.v1_properties.add_online_listener(cb)` to be notified when it changes.
+        *   The cloud, not the robot, sends that notice when it loses or regains the robot (seen on a Saros 10R switched off and on, and cut off from the network), so it does not say why. In a test with only the internet blocked, a local message set `is_online` back to `True`.
     *   **Washers (A01)**: Use `device.dyad` or `device.zeo` for Dyad/Zeo devices.
         *   Read `api.values` for the latest known state, merged from query responses and unsolicited pushes.
-        *   Use `api.add_update_listener(callback)` to be notified when `values` changes.
+        *   Use `api.add_update_listener(callback)` to be notified when `values` or `api.is_online` changes.
+        *   `api.is_online` follows an online notice that the Roborock cloud (not the device) sends when it loses or regains the device, for example on sleep, wake or a network drop (seen on a Dyad F25 Ultra, not yet on Zeo). Any data message also sets it to `True`. After waking, Dyad devices do not send their state by themselves.
         *   Use `await api.query_values([...])` to poll specific data points.
         *   Use `await api.set_value(protocol, value)` to control.
     *   **Vacuums (B01 Q10)**: Use `device.b01_q10_properties` for Q10 series devices.

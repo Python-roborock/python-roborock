@@ -248,6 +248,7 @@ async def create_device_manager(
                     channel.map_rpc_channel,
                     channel.blob_rpc_channel,
                     channel.add_dps_listener,
+                    channel.online_tracker,
                     web_api,
                     device_cache=device_cache,
                     map_parser_config=map_parser_config,

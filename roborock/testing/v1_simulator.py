@@ -534,6 +534,8 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
 
     def trigger_push_update(self) -> None:
         """Trigger an unsolicited push state update to all subscribers."""
+        if not self._is_online:
+            return
         dps_payload = {
             str(int(RoborockDataProtocol.STATE)): self.status.state.value if self.status.state else 0,
             str(int(RoborockDataProtocol.BATTERY)): self.status.battery,

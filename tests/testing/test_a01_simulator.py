@@ -204,3 +204,38 @@ async def test_a01_device_manager_integration() -> None:
     assert zeo_status[RoborockZeoProtocol.STATE] == ZeoState.standby.name
 
     await manager.close()
+
+
+async def test_dyad_offline_and_online() -> None:
+    """Losing a simulator produces only the cloud's online notice, and commands are then ignored."""
+    cloud = FakeRoborockCloud()
+    dyad_sim = DyadSimulator(duid="dyad_offline")
+    cloud.add_device(dyad_sim)
+
+    with cloud.patch_device_manager():
+        manager = await create_device_manager(
+            user_params=UserParams(username="test_user", user_data=UserData.from_dict(USER_DATA)),
+        )
+        devices = await manager.get_devices()
+
+    dyad = devices[0].dyad
+    assert dyad is not None
+    await dyad.query_values([RoborockDyadDataProtocol.POWER])
+
+    dyad_sim.set_online(False)
+    assert dyad.is_online is False
+
+    await dyad.set_value(RoborockDyadDataProtocol.VOLUME_SET, 45)
+    assert dyad_sim.status[int(RoborockDyadDataProtocol.VOLUME_SET)] == 80
+    dyad_sim.set_protocol_value(RoborockDyadDataProtocol.POWER, 50, push=True)
+    assert dyad.values == {RoborockDyadDataProtocol.POWER: 100}
+    assert dyad.is_online is False
+
+    dyad_sim.set_online(True)
+    assert dyad.is_online is True
+    assert dyad.values == {RoborockDyadDataProtocol.POWER: 100}
+
+    status = await dyad.query_values([RoborockDyadDataProtocol.POWER])
+    assert status == {RoborockDyadDataProtocol.POWER: 50}
+
+    await manager.close()

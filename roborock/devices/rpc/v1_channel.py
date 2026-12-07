@@ -14,12 +14,14 @@ from typing import Any, TypeVar
 from roborock.callbacks import CallbackList
 from roborock.data import HomeDataDevice, NetworkInfo, RoborockBase, UserData
 from roborock.devices.cache import DeviceCache
+from roborock.devices.online_tracker import OnlineTracker
 from roborock.devices.transport.channel import Channel
 from roborock.devices.transport.local_channel import LocalChannel, LocalSession, create_local_session
 from roborock.devices.transport.mqtt_channel import MqttChannel
 from roborock.exceptions import RoborockException
 from roborock.mqtt.health_manager import HealthManager
 from roborock.mqtt.session import MqttParams, MqttSession
+from roborock.protocols.online_notice import decode_online_notice
 from roborock.protocols.v1_protocol import (
     CommandType,
     MapResponse,
@@ -242,6 +244,7 @@ class V1Channel(Channel):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_network_info_refresh: datetime.datetime | None = None
         self._dps_listeners = CallbackList[dict[RoborockDataProtocol, Any]](self._logger)
+        self._online_tracker = OnlineTracker(self._logger)
 
     @property
     def is_connected(self) -> bool:
@@ -263,6 +266,11 @@ class V1Channel(Channel):
         or deleted).
         """
         return self._mqtt_channel.is_connected and self._mqtt_unsub is not None
+
+    @property
+    def online_tracker(self) -> OnlineTracker:
+        """Return the online state of the device, which is kept across subscriptions."""
+        return self._online_tracker
 
     @property
     def rpc_channel(self) -> V1RpcChannel:
@@ -482,6 +490,7 @@ class V1Channel(Channel):
         # Wire up the new channel
         self._local_channel = local_channel
         self._local_unsub = await self._local_channel.subscribe(self._on_local_message)
+        self._online_tracker.set_online(True)
         self._logger.info("Connected to local channel successfully")
 
     async def _background_reconnect(self) -> None:
@@ -537,6 +546,7 @@ class V1Channel(Channel):
     def _on_mqtt_message(self, message: RoborockMessage) -> None:
         """Handle incoming MQTT messages."""
         self._logger.debug("V1Channel received MQTT message (seq=%s, protocol=%s)", message.seq, message.protocol)
+        self._update_online(message)
         if self._callback:
             self._callback(message)
         try:
@@ -551,8 +561,21 @@ class V1Channel(Channel):
     def _on_local_message(self, message: RoborockMessage) -> None:
         """Handle incoming local messages."""
         self._logger.debug("V1Channel received local message (seq=%s, protocol=%s)", message.seq, message.protocol)
+        self._update_online(message)
         if self._callback:
             self._callback(message)
+
+    def _update_online(self, message: RoborockMessage) -> None:
+        """Update the online state: the cloud's online notice carries it, any other message means online."""
+        if message.protocol != RoborockMessageProtocol.DEVICE_ONLINE:
+            self._online_tracker.set_online(True)
+            return
+        try:
+            online = decode_online_notice(message)
+        except RoborockException as e:
+            self._logger.debug("Ignoring malformed online notice: %s", e)
+            return
+        self._online_tracker.set_online(online)
 
 
 def create_v1_channel(
