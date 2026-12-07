@@ -734,6 +734,16 @@ class DeviceFeatures(RoborockBase):
     is_ai_recognition_obstacle_supported: bool = field(
         metadata={"product_features": [ProductFeatures.AIRECOGNITION_OBSTACLE]}
     )
+    # Single-line structured-light models report obstacle recognition but have no camera to take photos.
+    is_obstacle_photo_supported: bool = field(
+        metadata={
+            "product_features": [
+                ProductFeatures.CAMERA_RGB,
+                ProductFeatures.CAMERA_DOUBLERGB,
+                ProductFeatures.CAMERA_DUALLINE,
+            ]
+        }
+    )
     is_pure_clean_mop_supported: bool = field(metadata={"product_features": [ProductFeatures.CLEANMODE_PURECLEANMOP]})
     is_new_remote_view_supported: bool = field(metadata={"product_features": [ProductFeatures.REMOTE_BACK]})
     is_max_plus_mode_supported: bool = field(metadata={"product_features": [ProductFeatures.CLEANMODE_MAXPLUS]})
