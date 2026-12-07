@@ -261,3 +261,27 @@ def test_v1_enum_unknown_code(enum_cls: type[RoborockEnum], code: int) -> None:
 def test_v1_in_cleaning_resume_codes(code: int, name: str) -> None:
     """The in_cleaning codes for unfinished map building and combined cleans decode by name."""
     assert RoborockInCleaning(code).name == name
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_member"),
+    [
+        (37, RoborockStateCode.dancing_mode),
+        (38, RoborockStateCode.sorting_items),
+        (39, RoborockStateCode.remote_control_to_pick_up),
+        (41, RoborockStateCode.retracting_the_arm),
+    ],
+)
+def test_roborock_state_code_g20s_ultra_and_g30_space(
+    code: int,
+    expected_member: RoborockStateCode,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """State codes for G20S Ultra and G30 Space decode without warnings."""
+    completed_warnings.clear()
+    with caplog.at_level(logging.WARNING):
+        state = RoborockStateCode(code)
+        assert state is expected_member
+        assert state.value == code
+        assert state.display_name == expected_member.name
+    assert "Missing RoborockStateCode" not in caplog.text
