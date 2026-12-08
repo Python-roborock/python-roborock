@@ -691,6 +691,20 @@ Description:
 Parameters:
 
 
+### get_photo
+
+Description: Get a photo of an obstacle on the map. The robot acknowledges the request with `["ok"]` and then sends the
+photo as binary data, split into several messages when it is large.
+
+Parameters: `{"img_id": "<photo id from the map>", "type": 1}`, sent with the security parameters of a binary request.
+Type `1` is a small crop around the obstacle, type `0` the full camera frame.
+
+Returns: gzip-compressed data blocks, block type 3 holds the image.
+
+**Supported devices:**
+
+* Roborock Saros 10R: ✅ (types 0 and 1)
+
 
 ### start_voice_chat
 
