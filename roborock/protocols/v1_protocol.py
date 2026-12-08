@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import itertools
 import json
 import logging
 import secrets
@@ -276,33 +277,94 @@ class BlobResponse:
     """The blob data, decompressed."""
 
 
+_BLOB_MAGIC = b"ROBOROCK"
+_BLOB_MIN_HEADER_SIZE = 24
+# Limits for data buffered while waiting for the parts of a split blob response.
+_MAX_BLOB_SIZE = 4 * 1024 * 1024
+_MAX_BLOB_PARTS = 64
+_MAX_PENDING_BLOB_RESPONSES = 4
+
+
+def _blob_bounds(payload: bytes) -> tuple[int, int]:
+    """Return the start and end offset of the gzip data declared by a blob header."""
+    header_size = int.from_bytes(payload[16:18], "little")
+    return header_size, header_size + int.from_bytes(payload[20:24], "little")
+
+
+def _decode_blob_payload(payload: bytes) -> BlobResponse:
+    """Decode a complete blob response, starting with its header."""
+    header_size, end_offset = _blob_bounds(payload)
+    if header_size < _BLOB_MIN_HEADER_SIZE or end_offset > len(payload):
+        raise RoborockException("Invalid V1 blob response format")
+    try:
+        data = Utils.decompress(payload[header_size:end_offset])
+    except (gzip.BadGzipFile, EOFError, zlib.error) as err:
+        raise RoborockException("Failed to decode blob message payload") from err
+    return BlobResponse(request_id=int.from_bytes(payload[8:12], "little"), data=data)
+
+
 def create_blob_response_decoder() -> Callable[[RoborockMessage], BlobResponse | None]:
     """Create a decoder for V1 blob response messages.
 
     Obstacle photos are acknowledged through the normal RPC response with
-    ``["ok"]`` and delivered later as a protocol-301 blob frame. The frame starts
-    with ``ROBOROCK``, stores the RPC request id at bytes 8-11, the header size
-    at bytes 16-17, and the gzip payload length at bytes 20-23.
+    ``["ok"]`` and delivered later as a blob. It starts with ``ROBOROCK``,
+    stores the RPC request id at bytes 8-11, the header size at bytes 16-17,
+    and the gzip payload length at bytes 20-23.
+
+    A small blob is a single ``MAP_RESPONSE`` (301) message. A large one is
+    split like a map: ``MAP_RESPONSE_PART`` (300) messages and a final 301,
+    sharing ``random`` and ``timestamp`` and numbered by ``seq``. The decoder
+    keeps the parts it has seen, so use one per request.
     """
+    # (random, timestamp) -> (seq of the header part, seq -> payload)
+    pending: dict[tuple[int, int], tuple[int, dict[int, bytes]]] = {}
+    # (random, timestamp, seq) -> payload of parts seen before their header. Map parts
+    # look the same, so they land here too and cannot push out a blob whose header arrived.
+    unmatched: dict[tuple[int, int, int], bytes] = {}
+
+    def _add_unmatched(key: tuple[int, int], seq: int, payload: bytes) -> None:
+        unmatched[(*key, seq)] = payload
+        while len(unmatched) > _MAX_BLOB_PARTS or sum(map(len, unmatched.values())) > _MAX_BLOB_SIZE:
+            del unmatched[next(iter(unmatched))]
+
+    def _assemble(key: tuple[int, int], first_seq: int, parts: dict[int, bytes]) -> BlobResponse | None:
+        pending.pop(key, None)  # re-added below as the most recently active one
+        contiguous = list(itertools.takewhile(parts.__contains__, itertools.count(first_seq)))
+        if sum(len(parts[seq]) for seq in contiguous) >= _blob_bounds(parts[first_seq])[1]:
+            return _decode_blob_payload(b"".join(parts[seq] for seq in contiguous))
+        if len(parts) < _MAX_BLOB_PARTS and sum(map(len, parts.values())) <= _MAX_BLOB_SIZE:
+            pending[key] = (first_seq, parts)
+            if len(pending) > _MAX_PENDING_BLOB_RESPONSES:
+                del pending[next(iter(pending))]
+        return None
 
     def _decode_blob_response(message: RoborockMessage) -> BlobResponse | None:
         """Decode a V1 blob response message."""
-        if message.protocol != RoborockMessageProtocol.MAP_RESPONSE:
+        if message.protocol not in (RoborockMessageProtocol.MAP_RESPONSE_PART, RoborockMessageProtocol.MAP_RESPONSE):
             return None
-        payload = message.payload
-        if not payload or not payload.startswith(b"ROBOROCK") or len(payload) < 24:
+        if not (payload := message.payload):
             return None
-        request_id = int.from_bytes(payload[8:12], "little")
-        header_size = int.from_bytes(payload[16:18], "little")
-        payload_size = int.from_bytes(payload[20:24], "little")
-        end_offset = header_size + payload_size
-        if header_size < 24 or end_offset > len(payload):
+        key = (message.random, message.timestamp)
+
+        if not payload.startswith(_BLOB_MAGIC):
+            if key not in pending:
+                _add_unmatched(key, message.seq, payload)
+                return None
+            first_seq, parts = pending[key]
+            parts[message.seq] = payload
+            return _assemble(key, first_seq, parts)
+
+        if len(payload) < _BLOB_MIN_HEADER_SIZE:
+            return None
+        if message.protocol == RoborockMessageProtocol.MAP_RESPONSE:
+            return _decode_blob_payload(payload)
+        header_size, end_offset = _blob_bounds(payload)
+        if header_size < _BLOB_MIN_HEADER_SIZE or end_offset > _MAX_BLOB_SIZE:
             raise RoborockException("Invalid V1 blob response format")
-        try:
-            data = Utils.decompress(payload[header_size:end_offset])
-        except (gzip.BadGzipFile, EOFError, zlib.error) as err:
-            raise RoborockException("Failed to decode blob message payload") from err
-        return BlobResponse(request_id=request_id, data=data)
+        parts = pending[key][1] if key in pending else {}
+        parts.update({part[2]: unmatched.pop(part) for part in list(unmatched) if part[:2] == key})
+        parts[message.seq] = payload
+        return _assemble(key, message.seq, parts)
 
     return _decode_blob_response
 
