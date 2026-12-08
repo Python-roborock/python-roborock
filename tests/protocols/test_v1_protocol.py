@@ -1,6 +1,7 @@
 """Tests for the v1 protocol message encoding and decoding."""
 
 import gzip
+import itertools
 import json
 import logging
 import pathlib
@@ -18,6 +19,7 @@ from roborock.protocol import Utils
 from roborock.protocols.v1_protocol import (
     RequestMessage,
     SecurityData,
+    create_blob_response_decoder,
     create_map_response_decoder,
     decode_data_protocol_message,
     decode_rpc_response,
@@ -290,6 +292,204 @@ def test_create_map_response_decoder_non_utf8_header():
 
     decoder = create_map_response_decoder(SECURITY_DATA)
     assert decoder(message) is None
+
+
+BLOB_REQUEST_ID = 20008
+BLOB_DATA = random.Random(1).randbytes(6000)  # incompressible, so every part carries data
+
+
+def _blob_payload(data: bytes = BLOB_DATA, declared_size: int | None = None) -> bytes:
+    """Build a blob response payload: a 56 byte ROBOROCK header followed by gzip data."""
+    compressed = gzip.compress(data)
+    header = bytearray(56)
+    header[:8] = b"ROBOROCK"
+    header[8:12] = BLOB_REQUEST_ID.to_bytes(4, "little")
+    header[16:18] = len(header).to_bytes(2, "little")
+    header[20:24] = (len(compressed) if declared_size is None else declared_size).to_bytes(4, "little")
+    return bytes(header) + compressed
+
+
+def _split_messages(payload: bytes, parts: int, random_id: int = 1248) -> list[RoborockMessage]:
+    """Split a response into MAP_RESPONSE_PART frames closed by a MAP_RESPONSE frame."""
+    size = -(-len(payload) // parts)
+    return [
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.MAP_RESPONSE
+            if index == parts - 1
+            else RoborockMessageProtocol.MAP_RESPONSE_PART,
+            payload=payload[index * size : (index + 1) * size],
+            seq=index + 1,
+            random=random_id,
+            timestamp=1792857010,
+        )
+        for index in range(parts)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("parts", "order"),
+    [(parts, order) for parts in (2, 3) for order in itertools.permutations(range(parts))] + [(5, (3, 4, 1, 0, 2))],
+)
+def test_create_blob_response_decoder_multipart(parts: int, order: tuple[int, ...]) -> None:
+    """Test that a split blob response is reassembled in any arrival order."""
+    messages = _split_messages(_blob_payload(), parts)
+    decoder = create_blob_response_decoder()
+
+    for index in order[:-1]:
+        assert decoder(messages[index]) is None
+    result = decoder(messages[order[-1]])
+
+    assert result is not None
+    assert result.request_id == BLOB_REQUEST_ID
+    assert result.data == BLOB_DATA
+
+
+@pytest.mark.parametrize(
+    ("protocol", "payload"),
+    [
+        (RoborockMessageProtocol.GENERAL_REQUEST, _blob_payload()),
+        (RoborockMessageProtocol.MAP_RESPONSE, b""),
+        (RoborockMessageProtocol.MAP_RESPONSE, b"ROBOROCK"),
+    ],
+    ids=["other_protocol", "empty", "short_header"],
+)
+def test_create_blob_response_decoder_ignores_unrelated_messages(
+    protocol: RoborockMessageProtocol, payload: bytes
+) -> None:
+    """Test that messages that cannot belong to a blob response are ignored."""
+    assert create_blob_response_decoder()(RoborockMessage(protocol=protocol, payload=payload)) is None
+
+
+def test_create_blob_response_decoder_rejects_truncated_frame() -> None:
+    """Test that a single frame shorter than its header declares is rejected."""
+    message = RoborockMessage(protocol=RoborockMessageProtocol.MAP_RESPONSE, payload=_blob_payload()[:-1])
+
+    with pytest.raises(RoborockException, match="Invalid V1 blob response format"):
+        create_blob_response_decoder()(message)
+
+
+@pytest.mark.parametrize("repeated", [0, 1], ids=["header", "middle"])
+def test_create_blob_response_decoder_repeated_part(repeated: int) -> None:
+    """Test that a redelivered part does not corrupt or reset the response."""
+    first, middle, last = _split_messages(_blob_payload(), 3)
+    decoder = create_blob_response_decoder()
+
+    for message in (first, middle, (first, middle)[repeated]):
+        assert decoder(message) is None
+    result = decoder(last)
+
+    assert result is not None
+    assert result.data == BLOB_DATA
+
+
+@pytest.mark.parametrize("last_first", [False, True], ids=["in_order", "out_of_order"])
+def test_create_blob_response_decoder_ignores_map_responses(last_first: bool) -> None:
+    """Test that concurrent map frames neither join nor push out a split blob response."""
+    first, last = _split_messages(_blob_payload(), 2)
+    if last_first:
+        first, last = last, first
+    decoder = create_blob_response_decoder()
+
+    assert decoder(first) is None
+    for random_id in range(20):
+        for message in _multipart_map_messages(BLOB_DATA, split_at=1000):
+            message.random = random_id
+            assert decoder(message) is None
+    result = decoder(last)
+
+    assert result is not None
+    assert result.data == BLOB_DATA
+
+
+@pytest.mark.parametrize(
+    "declared_size",
+    [5 * 1024 * 1024, 0xFFFFFFFF],
+)
+def test_create_blob_response_decoder_rejects_oversized_response(declared_size: int) -> None:
+    """Test that a split response declaring an excessive size is not buffered."""
+    first, _ = _split_messages(_blob_payload(declared_size=declared_size), 2)
+
+    with pytest.raises(RoborockException, match="Invalid V1 blob response format"):
+        create_blob_response_decoder()(first)
+
+
+@pytest.mark.parametrize(
+    ("other_responses", "completes"),
+    [(3, True), (4, False)],
+)
+def test_create_blob_response_decoder_limits_pending_responses(other_responses: int, completes: bool) -> None:
+    """Test that only a few incomplete responses are buffered, dropping the oldest."""
+    first, last = _split_messages(_blob_payload(), 2)
+    decoder = create_blob_response_decoder()
+
+    assert decoder(first) is None
+    for random_id in range(other_responses):
+        assert decoder(_split_messages(_blob_payload(), 2, random_id=random_id)[0]) is None
+
+    assert (decoder(last) is not None) is completes
+
+
+@pytest.mark.parametrize(
+    ("parts", "completes"),
+    [(64, True), (65, False)],
+)
+def test_create_blob_response_decoder_limits_parts(parts: int, completes: bool) -> None:
+    """Test that a response split into too many parts is dropped."""
+    messages = _split_messages(_blob_payload(), parts)
+    decoder = create_blob_response_decoder()
+
+    results = [decoder(message) for message in messages]
+
+    assert (results[-1] is not None) is completes
+
+
+def test_create_blob_response_decoder_keeps_active_response() -> None:
+    """Test that a response still receiving parts is not the one dropped."""
+    first, middle, last = _split_messages(_blob_payload(), 3)
+    others = [_split_messages(_blob_payload(), 2, random_id=random_id)[0] for random_id in range(4)]
+    decoder = create_blob_response_decoder()
+
+    for message in (first, *others[:3], middle, others[3]):
+        assert decoder(message) is None
+    result = decoder(last)
+
+    assert result is not None
+    assert result.data == BLOB_DATA
+
+
+def test_create_blob_response_decoder_limits_pending_bytes() -> None:
+    """Test that a pending response buffering too much data is dropped."""
+    first, middle, last = _split_messages(_blob_payload(), 3)
+    stray = RoborockMessage(
+        protocol=RoborockMessageProtocol.MAP_RESPONSE_PART,
+        payload=b"x" * (5 * 1024 * 1024),
+        seq=10,
+        random=first.random,
+        timestamp=first.timestamp,
+    )
+    decoder = create_blob_response_decoder()
+
+    for message in (first, stray, middle):
+        assert decoder(message) is None
+    assert decoder(last) is None
+
+
+@pytest.mark.parametrize(
+    ("payload", "count"),
+    [(b"x" * (1024 * 1024), 5), (b"x", 64)],
+    ids=["too_many_bytes", "too_many_parts"],
+)
+def test_create_blob_response_decoder_limits_unmatched_parts(payload: bytes, count: int) -> None:
+    """Test that parts waiting for their header are bounded, dropping the oldest."""
+    first, last = _split_messages(_blob_payload(), 2)
+    decoder = create_blob_response_decoder()
+
+    assert decoder(last) is None
+    for seq in range(count):
+        last_part = RoborockMessage(protocol=RoborockMessageProtocol.MAP_RESPONSE, payload=payload, seq=seq)
+        assert decoder(last_part) is None
+
+    assert decoder(first) is None
 
 
 @pytest.mark.parametrize(

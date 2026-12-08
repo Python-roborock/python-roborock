@@ -299,8 +299,10 @@ class V1Channel(Channel):
     @property
     def blob_rpc_channel(self) -> V1RpcChannel:
         """Return the blob RPC channel used for fetching binary content."""
-        decoder = create_blob_response_decoder()
-        raw_blob_rpc_channel = RpcChannel(lambda: [self._create_mqtt_rpc_strategy(decoder)], self._logger)
+        # A decoder per request: it buffers the parts of a split response.
+        raw_blob_rpc_channel = RpcChannel(
+            lambda: [self._create_mqtt_rpc_strategy(create_blob_response_decoder())], self._logger
+        )
         return BlobRpcChannel(self.rpc_channel, raw_blob_rpc_channel, self._security_data)
 
     def _create_local_rpc_strategy(self) -> RpcStrategy | None:
