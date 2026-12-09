@@ -76,7 +76,7 @@ def decode_rpc_response(message: RoborockMessage) -> dict[int, Any]:
 
     try:
         payload = json.loads(unpadded.decode())
-    except (json.JSONDecodeError, TypeError) as e:
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as e:
         raise RoborockException(f"Invalid B01 message payload: {e} for {message.payload!r}") from e
 
     datapoints = payload.get("dps", {})
