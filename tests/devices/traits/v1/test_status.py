@@ -1465,6 +1465,22 @@ async def test_set_cleaning_mode_clears_clean_then_mop(
     unsubscribe()
 
 
+async def test_set_cleaning_mode_vac_then_mop_without_route_setting(mock_rpc_channel: AsyncMock) -> None:
+    """Devices without a mop route setting send no mop_mode, and the local route is left alone."""
+    status_trait = _create_clean_then_mop_status_trait(
+        mock_rpc_channel, VACUUM_STATE, is_clean_route_setting_supported=False
+    )
+
+    await status_trait.set_cleaning_mode(CleaningMode.VAC_THEN_MOP)
+
+    mock_rpc_channel.send_command.assert_called_once_with(
+        RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE,
+        params={"fan_power": 102, "water_box_mode": 235, "type": 1},
+    )
+    assert status_trait.mop_mode == VACUUM_STATE["mop_mode"]
+    assert status_trait.current_cleaning_mode == CleaningMode.VAC_THEN_MOP
+
+
 async def test_set_cleaning_mode_clears_unloaded_sequence(mock_rpc_channel: AsyncMock) -> None:
     """Before the first refresh the sequence may be on, so it is cleared rather than assumed off."""
     status_trait = _create_clean_then_mop_status_trait(
