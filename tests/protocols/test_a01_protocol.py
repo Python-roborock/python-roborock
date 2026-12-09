@@ -201,6 +201,24 @@ def test_decode_rpc_response_invalid_json():
         decode_rpc_response(message)
 
 
+def test_decode_rpc_response_invalid_utf8():
+    """Test decoding fails cleanly when the payload is not valid UTF-8.
+
+    A corrupt or mis-keyed payload decrypts to arbitrary bytes. Those bytes
+    must surface as a RoborockException like any other malformed payload,
+    not as a bare UnicodeDecodeError that callers do not expect.
+    """
+    # Properly padded, but the content is not decodable as UTF-8.
+    invalid_utf8 = b"\x8b\xff\xfe"
+    padding_length = 16 - (len(invalid_utf8) % 16)
+    padded_payload = invalid_utf8 + bytes([padding_length] * padding_length)
+
+    message = RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=padded_payload)
+
+    with pytest.raises(RoborockException, match="Invalid A01 message payload"):
+        decode_rpc_response(message)
+
+
 def test_decode_rpc_response_missing_dps():
     """Test decoding with missing 'dps' key returns empty dict."""
     payload_data = {"other_key": "value"}
