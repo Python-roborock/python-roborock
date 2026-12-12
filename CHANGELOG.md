@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v7.40.1 (2026-12-12)
+
+### Bug Fixes
+
+- Keep refreshing network info until a refresh succeeds
+  ([#1106](https://github.com/Python-roborock/python-roborock/pull/1106),
+  [`890597d`](https://github.com/Python-roborock/python-roborock/commit/890597deae9d6244364e93fd687669c7a9968389))
+
+### Chores
+
+- Refine PR labeler config and pin action by SHA
+  ([#1101](https://github.com/Python-roborock/python-roborock/pull/1101),
+  [`674ae59`](https://github.com/Python-roborock/python-roborock/commit/674ae59f0957de4537cd8b36cbc6cbab9d3ea629))
+
+
 ## v7.40.0 (2026-12-07)
 
 ### Features
