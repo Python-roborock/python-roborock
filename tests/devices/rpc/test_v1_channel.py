@@ -4,6 +4,8 @@ This test simulates communication across both the MQTT and local connections
 and failure modes, ensuring the V1Channel behaves correctly in various scenarios.
 """
 
+import asyncio
+import datetime
 import gzip
 import json
 import logging
@@ -572,6 +574,51 @@ async def test_v1_channel_local_connect_network_info_failure_fallback_to_cache(
 
     # Verify local session was created with the correct IP from cache
     mock_local_session.assert_called_once_with(TEST_HOST)
+
+
+async def test_v1_channel_reconnect_retries_network_info_refresh(
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+    mock_local_session: Mock,
+    v1_channel: V1Channel,
+    device_cache: DeviceCache,
+) -> None:
+    """Test that a failed network info refresh is retried instead of keeping a stale ip."""
+    stale_host = "192.0.2.55"
+    await device_cache.set(DeviceCacheData(network_info=NetworkInfo(ip=stale_host)))
+
+    # The device is no longer reachable at the cached ip
+    stale_local_channel = FakeChannel()
+    stale_local_channel.connect.side_effect = RoborockException("Connection failed")
+    mock_local_session.side_effect = lambda host: stale_local_channel if host == stale_host else mock_local_channel
+
+    # The first refresh (request id 12345) fails, the next one works
+    network_info_response = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=json.dumps({"dps": {"102": json.dumps({"id": 12346, "result": mock_data.NETWORK_INFO})}}).encode(),
+    )
+    publish = mock_mqtt_channel.publish.side_effect
+
+    async def fail_first_publish(message: RoborockMessage) -> None:
+        mock_mqtt_channel.publish.side_effect = publish
+        mock_mqtt_channel.response_queue.append(network_info_response)
+        raise RoborockException("Network info failed")
+
+    mock_mqtt_channel.publish.side_effect = fail_first_publish
+
+    with patch("roborock.devices.rpc.v1_channel.MIN_RECONNECT_INTERVAL", datetime.timedelta(milliseconds=1)):
+        unsub = await v1_channel.subscribe(Mock())
+        for _ in range(100):
+            if v1_channel.is_local_connected:
+                break
+            await asyncio.sleep(0.01)
+
+    assert v1_channel.is_local_connected
+    assert [call.args[0] for call in mock_local_session.call_args_list] == [stale_host, stale_host, TEST_HOST]
+    network_info = (await device_cache.get()).network_info
+    assert network_info
+    assert network_info.ip == TEST_HOST
+    unsub()
 
 
 async def test_v1_channel_command_encoding_validation(
