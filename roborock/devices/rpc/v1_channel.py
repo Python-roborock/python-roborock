@@ -523,16 +523,13 @@ class V1Channel(Channel):
         """Determine whether to use cached network info on retries.
 
         On the first retry we'll avoid the cache to handle the case where
-        the network ip may have recently changed. Otherwise, use the cache
-        if available then expire at some point.
+        the network ip may have recently changed. Keep avoiding it until a
+        refresh succeeds, since the cached ip may be stale. Otherwise, use the
+        cache if available then expire at some point.
         """
-        if local_connect_failures == 1:
+        if local_connect_failures == 1 or self._last_network_info_refresh is None:
             return False
-        elif self._last_network_info_refresh and (
-            datetime.datetime.now(datetime.UTC) - self._last_network_info_refresh > NETWORK_INFO_REFRESH_INTERVAL
-        ):
-            return False
-        return True
+        return datetime.datetime.now(datetime.UTC) - self._last_network_info_refresh <= NETWORK_INFO_REFRESH_INTERVAL
 
     def _on_mqtt_message(self, message: RoborockMessage) -> None:
         """Handle incoming MQTT messages."""
