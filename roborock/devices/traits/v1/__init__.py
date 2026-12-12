@@ -387,10 +387,18 @@ class PropertiesApi(Trait):
                 _LOGGER.debug("Cached dock type %s is invalid, refreshing", dock_type)
             else:
                 if self.status.dss is None:
-                    await self.status.refresh()
-                    if self.status.dock_type is not None:
-                        dock_type = self.status.dock_type
-                        await self._set_cached_trait_data("dock_type", dock_type)
+                    try:
+                        await self.status.refresh()
+                    except RoborockException as err:
+                        _LOGGER.debug(
+                            "Failed to refresh status while using cached dock type %s: %s",
+                            dock_type,
+                            err,
+                        )
+                    else:
+                        if self.status.dock_type is not None:
+                            dock_type = self.status.dock_type
+                            await self._set_cached_trait_data("dock_type", dock_type)
                 return dock_type
 
         _LOGGER.debug("Starting dock type discovery")

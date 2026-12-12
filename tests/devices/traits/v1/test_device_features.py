@@ -11,7 +11,7 @@ from roborock.devices.cache import DeviceCache
 from roborock.devices.device import RoborockDevice
 from roborock.devices.traits.v1.consumeable import ConsumableTrait
 from roborock.devices.traits.v1.status import StatusTrait
-from roborock.exceptions import RoborockParsingException
+from roborock.exceptions import RoborockException, RoborockParsingException
 from tests import mock_data
 
 V1_DEVICES = {
@@ -110,3 +110,18 @@ async def test_refresh_unexpected_list_keeps_state(
         await device_features_trait.refresh()
 
     assert device_features_trait.as_dict() == previous
+
+
+async def test_discover_features_uses_cached_dock_type_when_offline(
+    device: RoborockDevice,
+    discover_features_fixture: None,
+    mock_rpc_channel: AsyncMock,
+) -> None:
+    """Feature discovery succeeds offline when device_features and dock_type are cached."""
+    assert device.v1_properties is not None
+    # Simulate restart with cached features/dock_type while device is offline.
+    device.v1_properties.status.dss = None
+    mock_rpc_channel.send_command.side_effect = RoborockException("Device offline")
+
+    await device.v1_properties.discover_features()
+    assert device.v1_properties.device_features.dock_features is not None
