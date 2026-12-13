@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 from roborock.devices.transport.channel import Channel
 from roborock.exceptions import RoborockConnectionException
-from roborock.mqtt.health_manager import HealthManager
+from roborock.mqtt.health_manager import DeviceHealthManager, HealthManager
 from roborock.mqtt.session import MqttQos
 from roborock.protocols.v1_protocol import LocalProtocolVersion
 from roborock.roborock_message import RoborockMessage
@@ -89,7 +89,7 @@ class FakeChannel(Channel):
         self.protocol_version = LocalProtocolVersion.V1
 
         self.restart = AsyncMock()
-        self.health_manager = HealthManager(self.restart)
+        self.health_manager = DeviceHealthManager(HealthManager(self.restart), "fake-device")
 
     async def _connect(self) -> None:
         if not self.reachable:
