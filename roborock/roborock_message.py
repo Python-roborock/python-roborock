@@ -17,6 +17,7 @@ class RoborockMessageProtocol(RoborockEnum):
     RPC_RESPONSE = 102
     MAP_RESPONSE_PART = 300  # Non-final part of a map response split into multiple messages
     MAP_RESPONSE = 301
+    DEVICE_ONLINE = 500  # Sent by the cloud when it loses or regains a device (A01 and V1)
 
 
 class RoborockDataProtocol(RoborockEnum):
