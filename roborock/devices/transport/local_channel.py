@@ -197,8 +197,8 @@ class LocalChannel(Channel):
         try:
             await self._hello()
             self._keep_alive_task = asyncio.create_task(self._keep_alive_loop())
-        except RoborockException:
-            # If protocol negotiation fails, clean up the connection state
+        except (RoborockException, asyncio.CancelledError):
+            # If protocol negotiation fails or is cancelled, clean up the connection state
             self.close()
             raise
 
