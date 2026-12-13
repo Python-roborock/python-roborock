@@ -817,6 +817,50 @@ async def test_v1_channel_dps_listener_raises_exception(
     unsub_dps2()
 
 
+async def test_v1_channel_dps_listener_receives_rpc_102_push(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    device_cache: DeviceCache,
+) -> None:
+    """Test that DPS 102 event.status/props MQTT pushes reach DPS listeners."""
+    device_cache_data = await device_cache.get()
+    device_cache_data.network_info = TEST_NETWORKING_INFO
+    await device_cache.set(device_cache_data)
+
+    unsub = await v1_channel.subscribe(Mock())
+    dps_listener = Mock()
+    unsub_dps = v1_channel.add_dps_listener(dps_listener)
+    try:
+        push_payload = json.dumps(
+            {
+                "t": 1797196474,
+                "dps": {
+                    "102": json.dumps(
+                        {
+                            "method": "event.status",
+                            "id": 79518579,
+                            "params": [{"state": 5, "battery": 100, "error_code": 0, "fan_power": 104}],
+                        }
+                    )
+                },
+            }
+        ).encode()
+        mock_mqtt_channel.notify_subscribers(
+            RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=push_payload)
+        )
+        dps_listener.assert_called_once_with(
+            {
+                RoborockDataProtocol.STATE: 5,
+                RoborockDataProtocol.BATTERY: 100,
+                RoborockDataProtocol.ERROR_CODE: 0,
+                RoborockDataProtocol.FAN_POWER: 104,
+            }
+        )
+    finally:
+        unsub_dps()
+        unsub()
+
+
 async def test_v1_channel_resubscribe_after_unsub(
     v1_channel: V1Channel,
     mock_mqtt_channel: FakeChannel,

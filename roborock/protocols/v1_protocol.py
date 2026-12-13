@@ -229,12 +229,68 @@ def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
     return ResponseMessage(request_id=request_id, data=result, api_error=api_error)
 
 
+# Mapping from legacy V1 RPC push event property names (carried in DPS 102
+# `event.status` and `props` messages on older firmware such as Roborock S6)
+# to standard RoborockDataProtocol codes.
+_RPC_PUSH_PROP_TO_DATA_PROTOCOL: dict[str, RoborockDataProtocol] = {
+    "error_code": RoborockDataProtocol.ERROR_CODE,
+    "state": RoborockDataProtocol.STATE,
+    "battery": RoborockDataProtocol.BATTERY,
+    "fan_power": RoborockDataProtocol.FAN_POWER,
+    "water_box_mode": RoborockDataProtocol.WATER_BOX_MODE,
+    "main_brush_work_time": RoborockDataProtocol.MAIN_BRUSH_WORK_TIME,
+    "side_brush_work_time": RoborockDataProtocol.SIDE_BRUSH_WORK_TIME,
+    "filter_work_time": RoborockDataProtocol.FILTER_WORK_TIME,
+    "charge_status": RoborockDataProtocol.CHARGE_STATUS,
+    "dry_status": RoborockDataProtocol.DRYING_STATUS,
+}
+
+
+def _decode_rpc_push_event(raw_value: Any) -> dict[RoborockDataProtocol, Any]:
+    """Decode legacy V1 JSON-RPC push events wrapped inside DPS code 102.
+
+    Older V1 firmware (e.g., Roborock S6) publishes unsolicited state updates on
+    protocol/DPS 102 using JSON-RPC notification payloads with ``method`` set to
+    ``event.status``, ``props``, or ``event.error_code`` instead of flat numeric
+    RoborockDataProtocol keys. Standard RPC responses (which carry ``result`` or
+    ``error`` without ``method``) are ignored.
+    """
+    if not isinstance(raw_value, str):
+        return {}
+    try:
+        event = json.loads(raw_value)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(event, dict) or not isinstance(method := event.get("method"), str):
+        return {}
+
+    params = event.get("params")
+    if method in ("event.status", "props"):
+        props = params[0] if method == "event.status" and isinstance(params, list) and params else params
+        if isinstance(props, dict):
+            return {
+                protocol: value
+                for key, value in props.items()
+                if value is not None and (protocol := _RPC_PUSH_PROP_TO_DATA_PROTOCOL.get(key)) is not None
+            }
+        return {}
+    if method == "event.error_code":
+        if isinstance(params, list) and params and isinstance(params[0], int) and not isinstance(params[0], bool):
+            return {RoborockDataProtocol.ERROR_CODE: params[0]}
+        return {}
+
+    _LOGGER.debug("Ignoring unsupported V1 RPC push method: %s", method)
+    return {}
+
+
 def decode_data_protocol_message(message: RoborockMessage) -> dict[RoborockDataProtocol, Any] | None:
     """Decode a V1 push message containing data protocol updates.
 
     V1 devices push unsolicited status updates containing data points keyed
-    by RoborockDataProtocol codes (e.g., 121=STATE, 122=BATTERY). This function
-    extracts those data points from the message payload.
+    by RoborockDataProtocol codes (e.g., 121=STATE, 122=BATTERY), or on older
+    firmware as JSON-RPC notification events wrapped inside DPS code 102
+    (``event.status``, ``props``, ``event.error_code``). This function extracts
+    those updates into a unified RoborockDataProtocol mapping.
 
     Returns a dict mapping RoborockDataProtocol to values, or None if the
     message does not contain any recognized data protocol updates.
@@ -244,6 +300,10 @@ def decode_data_protocol_message(message: RoborockMessage) -> dict[RoborockDataP
 
     result: dict[RoborockDataProtocol, Any] = {}
     for code, value in datapoints.items():
+        if code == RoborockMessageProtocol.RPC_RESPONSE:
+            for protocol, prop_value in _decode_rpc_push_event(value).items():
+                result.setdefault(protocol, prop_value)
+            continue
         try:
             protocol = RoborockDataProtocol(code)
         except ValueError:
