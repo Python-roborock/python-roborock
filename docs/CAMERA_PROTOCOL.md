@@ -169,10 +169,64 @@ start, rather than automatically stopping after an explicit start rejection.
 If starting times out, the robot may already have activated the camera;
 the caller must decide how to reconcile or clean up that ambiguous session.
 
-The caller owns polling deadlines, ICE deduplication and session teardown.
-If voice chat is started, stop it before stopping preview. No polling tasks,
-listeners, media objects or session credentials are retained by the trait.
-The streaming/session manager is a separate layer to be added later.
+When using these low-level methods, the caller owns polling deadlines, ICE
+deduplication and session teardown. If voice chat is started, stop it before
+stopping preview.
+
+### Managed WebRTC sessions
+
+`start_session()` adds preview ownership, bounded offer/answer negotiation,
+remote ICE deduplication and cleanup to the command interface. It uses the same
+MQTT channel and adds no dependencies. The caller's browser or WebRTC library
+owns the peer connection and media; python-roborock forwards signaling.
+
+```python
+async with await camera.start_session(
+    client_id="unique-viewer-id", password=camera_pin
+) as session:
+    turn_server = await session.get_turn_server()
+    # Configure the caller's peer with these ephemeral ICE server settings.
+    # Create its SDP offer, then apply the returned answer to that peer:
+    answer = await session.negotiate(sdp_offer)
+
+    # Forward local trickle ICE using session.send_ice_candidate(candidate).
+    # Forward remote trickle ICE to the peer as it arrives:
+    async for candidate in session.ice_candidates(timeout=30):
+        ...  # Add candidate to the caller's peer.
+    # Keep the context open while viewing; close the caller's peer separately.
+```
+
+Register the consumer's local ICE forwarding before negotiation if its peer
+uses trickle ICE. Local candidates can be sent once the offer is submitted,
+including while its answer is pending. Each session accepts one offer, and
+the trait allows one managed session at a time. Close other viewers first:
+the reservation is local to this trait, not a device-wide or distributed lock.
+Do not mix low-level preview/SDP/ICE commands with a managed session.
+
+`timeout` (default 15 seconds) bounds preview start, each TURN/ICE operation,
+and the entire offer/answer exchange. `poll_interval` defaults to 0.5 seconds.
+Only pending answer reads are repeated; the offer and PIN are sent once.
+Provisional SDP answers do not complete negotiation; polling waits for a final answer.
+Failure or cancellation during negotiation stops a successfully started
+preview before propagating the original error. A rejected, cancelled or
+timed-out preview start does not trigger a global stop; after an ambiguous
+start, the caller must reconcile the robot's camera state before retrying.
+
+`get_ice_candidates()` is a single bounded read that returns only unseen
+candidates. `ice_candidates(timeout=30)` polls for that gathering window;
+empty polls do not end gathering, and expiry does not fabricate an
+end-of-candidates signal or close the preview. Remote candidates retain media
+identifiers; duplicates on different media sections remain distinct. Retained
+deduplication state is limited to 256 candidates per session. No TURN
+credentials, SDP, or PIN are cached in the session or exposed in diagnostics.
+
+Use `await session.close()` in a `finally` block when not using its context
+manager. Closing is idempotent, cancels in-flight signaling, and sends one
+bounded preview-stop request. An explicit close reports cleanup failures;
+context cleanup preserves an existing caller error. `RoborockDevice.close()`
+also closes its managed session before removing transport subscriptions.
+ICE iteration runs in the caller's task; there is no background polling or
+automatic voice-chat activation. Two-way media remains caller-owned.
 
 See also [V1_API_COMMANDS.md](V1_API_COMMANDS.md) for general V1 device RPC references.
 

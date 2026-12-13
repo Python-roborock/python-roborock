@@ -1,5 +1,6 @@
 """Tests for the Device class."""
 
+import asyncio
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -13,11 +14,13 @@ from roborock.devices.cache import DeviceCache, DeviceCacheData, InMemoryCache, 
 from roborock.devices.device import RoborockDevice
 from roborock.devices.rpc.v1_channel import V1Channel
 from roborock.devices.traits import v1
+from roborock.devices.traits.v1.camera import CameraTrait
 from roborock.devices.traits.v1.common import V1TraitMixin
 from roborock.devices.transport.local_channel import LocalSession
 from roborock.exceptions import RoborockException
 from roborock.protocols.v1_protocol import SecurityData, decode_rpc_response
 from roborock.roborock_message import RoborockMessage, RoborockMessageProtocol
+from roborock.roborock_typing import RoborockCommand
 from tests import mock_data
 from tests.fixtures.channel_fixtures import FakeChannel
 
@@ -102,6 +105,72 @@ async def test_device_connection(device: RoborockDevice, channel: AsyncMock, set
 
     await device.close()
     assert unsub.called
+
+
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+async def test_device_close_stops_managed_camera(
+    device: RoborockDevice,
+    channel: AsyncMock,
+    mqtt_rpc_channel: AsyncMock,
+    setup_rpc_channel: AsyncMock,
+    cleanup_fails: bool,
+) -> None:
+    """Stop preview before unsubscribing, including when the stop RPC fails."""
+    unsub = Mock()
+    channel.subscribe.return_value = unsub
+    await device.connect()
+    assert device.v1_properties is not None
+    camera = CameraTrait()
+    camera._rpc_channel = mqtt_rpc_channel
+    device.v1_properties.camera = camera
+    mqtt_rpc_channel.send_command.return_value = ["ok"]
+    session = await device.v1_properties.camera.start_session("viewer", "1234")
+
+    async def stop(*args: object, **kwargs: object) -> list[str]:
+        assert not unsub.called
+        if cleanup_fails:
+            raise RoborockException("Device offline")
+        return ["ok"]
+
+    mqtt_rpc_channel.send_command.side_effect = stop
+    await device.close()
+    assert session.closed
+    mqtt_rpc_channel.send_command.assert_called_with(RoborockCommand.STOP_CAMERA_PREVIEW, params=None)
+    unsub.assert_called_once()
+
+
+async def test_cancel_device_close_releases_subscription(
+    device: RoborockDevice,
+    channel: AsyncMock,
+    mqtt_rpc_channel: AsyncMock,
+    setup_rpc_channel: AsyncMock,
+) -> None:
+    """Cancellation must not leave a subscription after managed preview cleanup."""
+    unsub = Mock()
+    channel.subscribe.return_value = unsub
+    await device.connect()
+    assert device.v1_properties is not None
+    camera = CameraTrait()
+    camera._rpc_channel = mqtt_rpc_channel
+    device.v1_properties.camera = camera
+    mqtt_rpc_channel.send_command.return_value = ["ok"]
+    await camera.start_session("viewer", "1234")
+    stopping = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stop(*args: object, **kwargs: object) -> list[str]:
+        stopping.set()
+        await release.wait()
+        return ["ok"]
+
+    mqtt_rpc_channel.send_command.side_effect = stop
+    task = asyncio.create_task(device.close())
+    await stopping.wait()
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    unsub.assert_called_once()
 
 
 @pytest.mark.parametrize(
