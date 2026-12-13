@@ -8,6 +8,10 @@ Cloud and Network.
 
 *   **Discovery**: Use `roborock.devices.device_manager.DeviceManager` to get device instances.
     *   Call `create_device_manager(user_params)` then `await device_manager.get_devices()`.
+*   **Online state**: `device.is_online` tells whether the device is online, and `device.add_online_listener(cb)` reports changes.
+    *   It is `None` until something arrives. The Roborock cloud's online notice sets it to what the notice says; any other message from the device sets it to `True`. It is the last thing heard: a lost local connection or cloud session does not change it.
+    *   The cloud, not the device, sends that notice when it loses or regains the device, so it does not say why. It has been seen on a Saros 10R (V1) and a Dyad F25 Ultra (A01); Zeo and B01 have not been checked. With a working local connection the next local message, at the latest the keep-alive ping, sets `is_online` back to `True`. A notice sent while the library is not subscribed, for example between connect retries, is missed.
+    *   It is separate from `device.device_info.online`, a snapshot from the home data taken when the device was discovered (possibly from a cache you supplied). It is not updated afterwards, so `is_online` does not start from it.
 *   **Control**:
     *   **Vacuums (V1)**: Use `device.v1_properties` to access traits like `status` or `consumables`.
         *   Call `await trait.refresh()` to update state.
