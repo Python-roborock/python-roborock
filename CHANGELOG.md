@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v7.41.0 (2026-12-13)
+
+### Features
+
+- Decode the cloud's online notice
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+- Track whether devices are online
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+
 ## v7.40.1 (2026-12-12)
 
 ### Bug Fixes
