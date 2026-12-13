@@ -308,23 +308,6 @@ class RoborockMqttSession(MqttSession):
 
         unsub = self._listeners.add_callback(topic, callback)
 
-        async with self._client_lock:
-            if topic not in self._client_subscribed_topics:
-                self._client_subscribed_topics.add(topic)
-                if self._client:
-                    _LOGGER.debug("Establishing subscription to topic %s", topic)
-                    try:
-                        with self._diagnostics.timer("subscribe"):
-                            await self._client.subscribe(topic)
-                    except MqttError as err:
-                        # Clean up the callback if subscription fails
-                        unsub()
-                        self._client_subscribed_topics.discard(topic)
-                        raise MqttSessionException(f"Error subscribing to topic: {err}") from err
-                else:
-                    self._diagnostics.increment("subscribe_pending")
-                    _LOGGER.debug("Client not connected, will establish subscription later")
-
         def schedule_unsubscribe() -> None:
             async def idle_unsubscribe():
                 try:
@@ -363,6 +346,31 @@ class RoborockMqttSession(MqttSession):
                 schedule_unsubscribe()
             else:
                 _LOGGER.debug("Unsubscribing topic %s, still have active callbacks", topic)
+
+        try:
+            async with self._client_lock:
+                if topic not in self._client_subscribed_topics:
+                    self._client_subscribed_topics.add(topic)
+                    if self._client:
+                        _LOGGER.debug("Establishing subscription to topic %s", topic)
+                        try:
+                            with self._diagnostics.timer("subscribe"):
+                                await self._client.subscribe(topic)
+                        except MqttError as err:
+                            # Clean up the callback if subscription fails
+                            unsub()
+                            self._client_subscribed_topics.discard(topic)
+                            raise MqttSessionException(f"Error subscribing to topic: {err}") from err
+                        except asyncio.CancelledError:
+                            # Nothing was confirmed, so the next subscribe must ask the broker again
+                            self._client_subscribed_topics.discard(topic)
+                            raise
+                    else:
+                        self._diagnostics.increment("subscribe_pending")
+                        _LOGGER.debug("Client not connected, will establish subscription later")
+        except asyncio.CancelledError:
+            delayed_unsub()  # restarts the idle timer that was cancelled above
+            raise
 
         return delayed_unsub
 

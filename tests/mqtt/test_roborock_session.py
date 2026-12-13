@@ -6,7 +6,7 @@ import datetime
 import ssl
 from collections.abc import Callable, Generator
 from typing import Any
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 import aiomqtt
 import pytest
@@ -580,3 +580,66 @@ async def test_tls_parameters(mock_aenter_client: AsyncMock, verify_tls: bool, c
     assert client_factory.call_args.kwargs["tls_params"] == TLSParameters(
         cert_reqs=cert_reqs, tls_version=ssl.PROTOCOL_TLS_CLIENT
     )
+
+
+async def test_cancelled_subscribe_can_be_repeated(mqtt_client_lite: AsyncMock) -> None:
+    """A cancelled subscribe leaves no listener, and the next one subscribes the topic."""
+    session = RoborockMqttSession(FAKE_PARAMS, topic_idle_timeout=datetime.timedelta(milliseconds=10))
+    await session.start()
+    subscribing = asyncio.Event()
+
+    async def hang(*args: object) -> None:
+        subscribing.set()
+        await asyncio.Event().wait()
+
+    mqtt_client_lite.subscribe.side_effect = hang
+    task = asyncio.create_task(session.subscribe("topic-1", Subscriber().append))
+    await subscribing.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    # With no listener left, the idle timeout drops the topic at the broker
+    await asyncio.sleep(0.05)
+    dropped = mqtt_client_lite.unsubscribe.await_args_list
+
+    mqtt_client_lite.subscribe.side_effect = None
+    await session.subscribe("topic-1", Subscriber().append)
+    subscribed = mqtt_client_lite.subscribe.await_count
+    await session.close()
+
+    assert dropped == [call("topic-1")]
+    assert subscribed == 2
+
+
+async def test_cancelled_resubscribe_restarts_idle_timeout(mqtt_client_lite: AsyncMock) -> None:
+    """A resubscribe cancelled while waiting its turn still lets the idle topic be dropped."""
+    session = RoborockMqttSession(FAKE_PARAMS, topic_idle_timeout=datetime.timedelta(milliseconds=10))
+    await session.start()
+    unsub = await session.subscribe("topic-1", Subscriber().append)
+
+    subscribing = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold(*args: object) -> None:
+        subscribing.set()
+        await release.wait()
+
+    mqtt_client_lite.subscribe.side_effect = hold
+    other = asyncio.create_task(session.subscribe("topic-2", Subscriber().append))
+    await subscribing.wait()
+
+    unsub()  # starts the idle timer for topic-1
+    task = asyncio.create_task(session.subscribe("topic-1", Subscriber().append))
+    await asyncio.sleep(0)  # it cancels the timer and waits for the lock held by topic-2
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    release.set()
+    await other
+    await asyncio.sleep(0.05)
+    dropped = mqtt_client_lite.unsubscribe.await_args_list
+    await session.close()
+
+    assert dropped == [call("topic-1")]
