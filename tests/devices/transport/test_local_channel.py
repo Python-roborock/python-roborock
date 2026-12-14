@@ -484,3 +484,23 @@ async def test_keep_alive_ping_exceptions_handled_gracefully(
 
         # Verify the exception was logged but didn't crash the loop
         assert any("Keep-alive ping failed" in record.message for record in caplog.records)
+
+
+async def test_cancelled_connect_closes_transport(mock_loop: Mock, mock_transport: Mock) -> None:
+    """A connect cancelled during the hello handshake closes the socket it opened."""
+    channel = create_test_local_channel()
+    greeting = asyncio.Event()
+
+    async def hang(_: LocalProtocolVersion) -> None:
+        greeting.set()
+        await asyncio.Event().wait()
+
+    with patch.object(channel, "_do_hello", side_effect=hang):
+        task = asyncio.create_task(channel.connect())
+        await greeting.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    mock_transport.close.assert_called_once()
+    assert not channel.is_connected

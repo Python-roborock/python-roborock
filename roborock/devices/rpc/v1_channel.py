@@ -389,9 +389,9 @@ class V1Channel(Channel):
                     self._logger.debug("MQTT connection also failed: %s", err)
                     raise
                 self._logger.debug("MQTT subscription failed, continuing with local-only connection: %s", err)
-        except RoborockException:
-            # Expected failure path (e.g. both local and MQTT transports down).
-            # Release the channel so the next subscribe() starts clean.
+        except (RoborockException, asyncio.CancelledError):
+            # Expected failure path (e.g. both local and MQTT transports down), or
+            # cancellation. Release the channel so the next subscribe() starts clean.
             self._teardown()
             raise
         except Exception:

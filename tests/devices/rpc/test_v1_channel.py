@@ -9,7 +9,7 @@ import datetime
 import gzip
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -969,3 +969,36 @@ async def test_camera_decode_failure_does_not_log_payload(
         assert secret not in caplog.text
     finally:
         unsubscribe()
+
+
+async def test_v1_channel_cancelled_subscribe_releases_resources(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+    device_cache: DeviceCache,
+) -> None:
+    """A subscribe cancelled part way leaves no local connection behind and can be repeated."""
+    device_cache_data = await device_cache.get()
+    device_cache_data.network_info = TEST_NETWORKING_INFO
+    await device_cache.set(device_cache_data)
+    subscribing = asyncio.Event()
+    mqtt_subscribe = mock_mqtt_channel.subscribe
+
+    async def hang(callback: Callable[[RoborockMessage], None]) -> None:
+        subscribing.set()
+        await asyncio.Event().wait()
+
+    mock_mqtt_channel.subscribe = hang  # type: ignore[assignment]
+    task = asyncio.create_task(v1_channel.subscribe(Mock()))
+    await subscribing.wait()
+    assert v1_channel.is_local_connected
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    mock_local_channel.close.assert_called_once()
+    assert not v1_channel.is_local_connected
+
+    mock_mqtt_channel.subscribe = mqtt_subscribe  # type: ignore[method-assign]
+    unsub = await v1_channel.subscribe(Mock())
+    unsub()

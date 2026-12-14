@@ -1,5 +1,6 @@
 """Tests for the Device class."""
 
+import asyncio
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -290,3 +291,23 @@ async def test_connect_retries_after_transient_start_failure() -> None:
     assert device.is_connected
 
     await device.close()
+
+
+async def test_close_during_start_releases_subscription(device: RoborockDevice, channel: AsyncMock) -> None:
+    """close() cancels a connect that is still in start(), which must not leak the subscription."""
+    unsub = Mock()
+    channel.subscribe = AsyncMock(return_value=unsub)
+    starting = asyncio.Event()
+
+    async def hang() -> None:
+        starting.set()
+        await asyncio.Event().wait()
+
+    device.v1_properties.start = hang  # type: ignore[method-assign, union-attr]
+
+    start_task = asyncio.create_task(device.start_connect())
+    await starting.wait()
+    await device.close()
+    await start_task
+
+    unsub.assert_called_once()
