@@ -10,6 +10,7 @@ import gzip
 import json
 import logging
 from collections.abc import Iterator
+from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -732,6 +733,89 @@ async def test_v1_channel_send_blob_command(
         "nonce": TEST_SECURITY_DATA.nonce.hex(),
         "data_filter": {"img_id": "photo-id", "type": 1},
     }
+
+
+async def test_v1_channel_concurrent_split_blob_responses(
+    blob_rpc_channel: V1RpcChannel,
+    mock_mqtt_channel: FakeChannel,
+) -> None:
+    """Test that concurrent blob requests each receive their own split response."""
+    request_ids: dict[str, int] = {}
+
+    def split_response(photo_id: str) -> list[RoborockMessage]:
+        compressed = gzip.compress(photo_id.encode())
+        header = bytearray(24)
+        header[:8] = b"ROBOROCK"
+        header[8:12] = request_ids[photo_id].to_bytes(4, "little")
+        header[16:18] = len(header).to_bytes(2, "little")
+        header[20:24] = len(compressed).to_bytes(4, "little")
+        payload = bytes(header) + compressed
+        return [
+            RoborockMessage(
+                protocol=protocol, payload=part, seq=seq, random=request_ids[photo_id], timestamp=1792857010
+            )
+            for seq, (protocol, part) in enumerate(
+                [
+                    (RoborockMessageProtocol.MAP_RESPONSE_PART, payload[:30]),
+                    (RoborockMessageProtocol.MAP_RESPONSE, payload[30:]),
+                ],
+                start=1,
+            )
+        ]
+
+    def reply(request_id: int, result: Any) -> None:
+        response = {"id": request_id, "result": result}
+        mock_mqtt_channel.notify_subscribers(
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.RPC_RESPONSE,
+                payload=json.dumps({"dps": {"102": json.dumps(response)}}).encode(),
+            )
+        )
+
+    async def respond(message: RoborockMessage) -> None:
+        assert message.payload is not None
+        request = json.loads(json.loads(message.payload)["dps"]["101"])
+        if request["method"] == RoborockCommand.GET_RANDOM_PKEY:
+            reply(request["id"], {"pub_key": {}})
+            return
+        reply(request["id"], ["ok"])  # the acknowledgement sent before the blob
+        request_ids[request["params"]["data_filter"]["img_id"]] = request["id"]
+        if len(request_ids) == 2:
+            # The robot answers both requests, with the second one finishing first
+            first, second = split_response("first"), split_response("second")
+            for frame in (first[0], second[0], second[1], first[1]):
+                mock_mqtt_channel.notify_subscribers(frame)
+
+    mock_mqtt_channel.publish_handler = respond
+
+    results = await asyncio.gather(
+        *(
+            blob_rpc_channel.send_command(RoborockCommand.GET_PHOTO, params={"img_id": photo_id, "type": 0})
+            for photo_id in ("first", "second")
+        )
+    )
+
+    assert results == [b"first", b"second"]
+
+
+async def test_v1_channel_send_blob_command_rejected_by_device(
+    blob_rpc_channel: V1RpcChannel,
+    mock_mqtt_channel: FakeChannel,
+) -> None:
+    """Test that an RPC error for a blob request is raised instead of timing out."""
+    for response in (
+        {"id": 12345, "result": {"pub_key": {}}},
+        {"id": 12346, "error": {"code": -10005, "message": "type is incorrect"}},
+    ):
+        mock_mqtt_channel.response_queue.append(
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.RPC_RESPONSE,
+                payload=json.dumps({"dps": {"102": json.dumps(response)}}).encode(),
+            )
+        )
+
+    with pytest.raises(RoborockException, match="type is incorrect"):
+        await blob_rpc_channel.send_command(RoborockCommand.GET_PHOTO, params={"img_id": "photo-id", "type": 3})
 
 
 async def test_v1_channel_send_blob_command_rejects_invalid_public_key(

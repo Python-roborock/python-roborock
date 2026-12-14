@@ -9,6 +9,7 @@ from roborock.data import HomeDataDevice
 from roborock.devices.device import RoborockDevice
 from roborock.devices.traits.v1.obstacle_photos import (
     ObstaclePhotoTrait,
+    ObstaclePhotoType,
     parse_photo_data,
 )
 from roborock.exceptions import RoborockException
@@ -148,18 +149,25 @@ async def test_get_enabled(obstacle_photo_trait: ObstaclePhotoTrait, mock_rpc_ch
     mock_rpc_channel.send_command.assert_called_once_with(RoborockCommand.GET_CAMERA_STATUS)
 
 
+@pytest.mark.parametrize(
+    ("kwargs", "photo_type"),
+    [({}, 1), ({"photo_type": ObstaclePhotoType.SMALL}, 1), ({"photo_type": ObstaclePhotoType.FULL}, 0)],
+    ids=["default", "small", "full"],
+)
 async def test_get_photo(
     obstacle_photo_trait: ObstaclePhotoTrait,
     mock_blob_rpc_channel: AsyncMock,
+    kwargs: dict[str, ObstaclePhotoType],
+    photo_type: int,
 ) -> None:
     """Test fetching and parsing obstacle photo content."""
     mock_blob_rpc_channel.send_command.return_value = _block(3, PNG_BYTES)
 
-    photo = await obstacle_photo_trait.get_photo("photo-id")
+    photo = await obstacle_photo_trait.get_photo("photo-id", **kwargs)
 
     assert photo.photo_id == "photo-id"
     assert photo.image_content == PNG_BYTES
     mock_blob_rpc_channel.send_command.assert_called_once_with(
         RoborockCommand.GET_PHOTO,
-        params={"img_id": "photo-id", "type": 1},
+        params={"img_id": "photo-id", "type": photo_type},
     )
