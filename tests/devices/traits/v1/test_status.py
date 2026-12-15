@@ -239,7 +239,7 @@ async def test_resolve_error_skips_unknown_dock_error(status_trait: StatusTrait,
     [
         (RoborockDockErrorCode.ok.value, RoborockErrorCode.none.value),
         (9, RoborockErrorCode.none.value),
-        (RoborockDockErrorCode.ok.value, 57),
+        (RoborockDockErrorCode.ok.value, 58),
     ],
     ids=["no-error", "unknown-dock-error", "unknown-robot-error"],
 )

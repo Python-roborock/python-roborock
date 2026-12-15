@@ -256,6 +256,34 @@ class RoborockErrorCode(RoborockEnum):
     water_carriage_drop = 54
     check_clean_carouse = 55
     audio_error = 56
+    cleaning_brush_exception = 57  # Cleaning tank maintenance brush error
+    main_wheel_exception = 59  # Main wheels jammed
+    universal_wheel_exception = 60  # Omnidirectional wheel jammed
+    lds_sensor_exception = 61  # LiDAR sensor cannot lift or lower
+    strainer_exception = 62  # Check the water filter of the cleaning sink
+    pressure_switch_triggered = 64
+    anti_pinch_sensor_triggered = 65
+    electric_hatch_error = 66  # Failed to open or close the electric hatch
+    mechanical_arm_stuck = 67
+    mechanical_arm_stuck_2 = (68, "mechanical_arm_stuck")
+    mechanical_arm_error = 69
+    mechanical_arm_overheated = 70
+    mechanical_arm_jammed = 71
+    roller_mop_not_installed = 76
+    dirty_water_channel_not_installed = 77
+    onboard_dirty_water_tank_not_installed = 78
+    roller_mop_fell_off = 79
+    dirty_water_channel_fell_off = 80
+    onboard_dirty_water_tank_fell_off = 81
+    roller_mop_cover_error = 82
+    drain_actuator_error = 83
+    onboard_dirty_water_tank_drain_error = 84
+    mop_mount_not_installed = 85
+    climbing_arm_jammed = 86
+    mop_mount_install_failed = 95
+    check_cleaning_solution = 97
+    lidar_dirty = 98
+    check_clean_carousel_hall = 99  # Check the cleaning tray
 
 
 class RoborockFanPowerCode(RoborockEnum):
