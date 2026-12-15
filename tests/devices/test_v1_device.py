@@ -153,6 +153,7 @@ def setup_rpc_channel_fixture(rpc_channel: AsyncMock, payloads: list[pathlib.Pat
             timestamp=1652547161,
         )
         response_message = decode_rpc_response(message)
+        assert response_message is not None
         side_effects.append(response_message.data)
 
     rpc_channel.send_command.side_effect = side_effects

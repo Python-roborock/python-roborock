@@ -165,13 +165,15 @@ def _decode_dps_message(message: RoborockMessage) -> dict[int, Any] | None:
     return result if result else None
 
 
-def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
+def decode_rpc_response(message: RoborockMessage) -> ResponseMessage | None:
     """Decode a V1 RPC_RESPONSE message.
 
-    This will raise a RoborockException if the message cannot be parsed. A
-    response object will be returned even if there is an error in the
-    response, as long as we can extract the request ID. This is so we can
-    associate an API response with a request even if there was an error.
+    Returns None for JSON-RPC push notifications (e.g. ``event.status`` or
+    ``props``), which carry a ``method`` without ``result`` or ``error``.
+    Raises a RoborockException if the message cannot be parsed. A response
+    object will be returned even if there is an error in the response, as long
+    as we can extract the request ID. This is so we can associate an API
+    response with a request even if there was an error.
     """
     if not message.payload:
         return ResponseMessage(request_id=message.seq, data={})
@@ -192,6 +194,13 @@ def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
         raise RoborockException(
             f"Invalid V1 message data point '{RoborockMessageProtocol.RPC_RESPONSE}': {e} for {message.payload!r}"
         ) from e
+
+    if (
+        isinstance(data_point_response.get("method"), str)
+        and "result" not in data_point_response
+        and "error" not in data_point_response
+    ):
+        return None
 
     request_id: int | None = data_point_response.get("id")
     api_error: RoborockException | None = None

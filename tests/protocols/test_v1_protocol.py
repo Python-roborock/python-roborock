@@ -141,6 +141,7 @@ def test_decode_rpc_response(payload: bytes, expected: RoborockBase) -> None:
         timestamp=1652547161,
     )
     decoded_message = decode_rpc_response(message)
+    assert decoded_message is not None
     assert decoded_message.request_id == 20005
     assert decoded_message.data == expected
 
@@ -160,6 +161,7 @@ def test_decode_rpc_payload(filename: str, snapshot: SnapshotAssertion) -> None:
         timestamp=1652547161,
     )
     decoded_message = decode_rpc_response(message)
+    assert decoded_message is not None
     assert decoded_message.request_id == snapshot
     assert json.dumps(decoded_message.data, indent=2) == snapshot
 
@@ -319,6 +321,7 @@ def test_decode_result_with_error(payload: bytes, expected_data: dict[str, str],
         timestamp=1652547161,
     )
     decoded_message = decode_rpc_response(message)
+    assert decoded_message is not None
     assert decoded_message.request_id == 20001
     assert decoded_message.data == expected_data
     assert decoded_message.api_error
@@ -354,6 +357,7 @@ def test_decode_error_without_result() -> None:
         timestamp=1768419740,
     )
     decoded_message = decode_rpc_response(message)
+    assert decoded_message is not None
     assert decoded_message.request_id == 20062
     assert decoded_message.data == {}
     assert decoded_message.api_error
@@ -547,3 +551,14 @@ def test_decode_data_protocol_message_rpc_push_ignored_cases(dps_102_value: obje
         payload=payload,
     )
     assert decode_data_protocol_message(message) is None
+
+
+def test_decode_rpc_response_ignores_json_rpc_notification() -> None:
+    """Test that decode_rpc_response returns None for JSON-RPC push notifications."""
+    inner = {"method": "event.status", "id": 12345, "params": [{"state": 5}]}
+    payload = json.dumps({"t": 1797196474, "dps": {"102": json.dumps(inner)}}).encode()
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=payload,
+    )
+    assert decode_rpc_response(message) is None
