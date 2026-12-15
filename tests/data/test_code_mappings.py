@@ -194,6 +194,8 @@ def test_roborock_enum_display_names_group_duplicate_protocol_codes() -> None:
     assert RoborockErrorCode(45).display_name == "mopping_roller_1"
     assert RoborockErrorCode.keys().count("mopping_roller_1") == 1
     assert "mopping_roller_2" not in RoborockErrorCode.keys()
+    assert RoborockErrorCode(68).display_name == "mechanical_arm_stuck"
+    assert "mechanical_arm_stuck_2" not in RoborockErrorCode.keys()
 
     assert RoborockFinishReason(56).display_name == "finished_cleaning"
     assert "finished_cleaning_4" not in RoborockFinishReason.keys()
@@ -236,9 +238,22 @@ def test_dyad_clean_mode_unknown_code() -> None:
 
 
 @pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (57, "cleaning_brush_exception"),
+        (85, "mop_mount_not_installed"),
+        (99, "check_clean_carousel_hall"),
+    ],
+)
+def test_roborock_error_code_newer_models(code: int, name: str) -> None:
+    """Error codes above 56, named as in the Roborock app, decode by name."""
+    assert RoborockErrorCode(code).name == name
+
+
+@pytest.mark.parametrize(
     ("enum_cls", "code"),
     [
-        (RoborockErrorCode, 57),
+        (RoborockErrorCode, 58),
         (RoborockDockErrorCode, 9),
         (RoborockInCleaning, 5),
         (RoborockFinishReason, 78),
