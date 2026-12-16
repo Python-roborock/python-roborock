@@ -7,6 +7,7 @@ from syrupy import SnapshotAssertion
 
 from roborock.data import HomeDataDevice, RoborockDockTypeCode
 from roborock.data.v1.v1_containers import ConsumableField, StatusField
+from roborock.device_features import RoborockDockFeatures
 from roborock.devices.cache import DeviceCache
 from roborock.devices.device import RoborockDevice
 from roborock.devices.traits.v1.consumeable import ConsumableTrait
@@ -115,13 +116,48 @@ async def test_refresh_unexpected_list_keeps_state(
 async def test_discover_features_uses_cached_dock_type_when_offline(
     device: RoborockDevice,
     discover_features_fixture: None,
+    dock_type_code: RoborockDockTypeCode,
     mock_rpc_channel: AsyncMock,
 ) -> None:
     """Feature discovery succeeds offline when device_features and dock_type are cached."""
     assert device.v1_properties is not None
     # Simulate restart with cached features/dock_type while device is offline.
     device.v1_properties.status.dss = None
+    device.v1_properties.device_features.dock_features = RoborockDockFeatures.from_dock_type(
+        RoborockDockTypeCode.o0_dock
+    )
     mock_rpc_channel.send_command.side_effect = RoborockException("Device offline")
 
     await device.v1_properties.discover_features()
-    assert device.v1_properties.device_features.dock_features is not None
+    assert device.v1_properties.device_features.dock_features.dock_type == dock_type_code
+
+
+@pytest.mark.parametrize("dock_type_code", [RoborockDockTypeCode.shell_3_dock])
+async def test_discover_features_preserves_cached_has_am_when_offline(
+    device: RoborockDevice,
+    discover_features_fixture: None,
+    dock_type_code: RoborockDockTypeCode,
+    mock_rpc_channel: AsyncMock,
+) -> None:
+    """Offline feature discovery preserves cached AM dock features."""
+    assert device.v1_properties is not None
+    # Online status refresh with AM bits set (dss & 3 == 2) caches has_am=True.
+    device.v1_properties.status.dss = None
+    mock_rpc_channel.send_command.return_value = {
+        **mock_data.STATUS,
+        "dock_type": dock_type_code,
+        "dss": 2,
+    }
+    await device.v1_properties.discover_features()
+
+    # Simulate restart while offline: status cannot be refreshed, cached has_am must still apply.
+    device.v1_properties.status.dss = None
+    device.v1_properties.device_features.dock_features = RoborockDockFeatures.from_dock_type(
+        RoborockDockTypeCode.o0_dock
+    )
+    mock_rpc_channel.send_command.side_effect = RoborockException("Device offline")
+
+    await device.v1_properties.discover_features()
+    dock_features = device.v1_properties.device_features.dock_features
+    assert dock_features.has_am is True
+    assert dock_features.is_clean_fluid_auto_delivery_supported is True
