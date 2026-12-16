@@ -43,7 +43,7 @@ cli = [
 
 [project.urls]
 Repository = "https://github.com/python-roborock/python-roborock"
-Documentation = "https://python-roborock.readthedocs.io/"
+Documentation = "https://python-roborock.github.io/python-roborock/"
 
 [project.scripts]
 roborock = "roborock.cli:main"
