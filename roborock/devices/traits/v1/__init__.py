@@ -298,8 +298,8 @@ class PropertiesApi(Trait):
         _LOGGER.debug("Starting optional trait discovery")
         await self.device_features.refresh()
         # Dock type also acts like a device feature for some traits.
-        dock_type = await self._dock_type()
-        dock_features = RoborockDockFeatures.from_dock_type(dock_type, has_am=self.status.has_am)
+        dock_type, has_am = await self._dock_type()
+        dock_features = RoborockDockFeatures.from_dock_type(dock_type, has_am=has_am)
         self.device_features.dock_features = dock_features
 
         # Initialize traits with special arguments before the generic loop
@@ -376,8 +376,8 @@ class PropertiesApi(Trait):
             raise ValueError(f"Device feature '{feature_name}' on trait '{name}' is unknown")
         return is_supported
 
-    async def _dock_type(self) -> RoborockDockTypeCode:
-        """Get the dock type from the status trait or cache."""
+    async def _dock_type(self) -> tuple[RoborockDockTypeCode, bool | None]:
+        """Get the dock type and AM flag from the status trait or cache."""
         dock_type = await self._get_cached_trait_data("dock_type")
         if dock_type is not None:
             _LOGGER.debug("Using cached dock type: %s", dock_type)
@@ -387,11 +387,24 @@ class PropertiesApi(Trait):
                 _LOGGER.debug("Cached dock type %s is invalid, refreshing", dock_type)
             else:
                 if self.status.dss is None:
-                    await self.status.refresh()
-                    if self.status.dock_type is not None:
-                        dock_type = self.status.dock_type
-                        await self._set_cached_trait_data("dock_type", dock_type)
-                return dock_type
+                    try:
+                        await self.status.refresh()
+                    except RoborockException as err:
+                        _LOGGER.debug(
+                            "Failed to refresh status while using cached dock type %s: %s",
+                            dock_type,
+                            err,
+                        )
+                    else:
+                        if self.status.dock_type is not None:
+                            dock_type = self.status.dock_type
+                            await self._set_cached_trait_data("dock_type", dock_type)
+                if (has_am := self.status.has_am) is not None:
+                    await self._set_cached_trait_data("dock_has_am", has_am)
+                else:
+                    cached_has_am = await self._get_cached_trait_data("dock_has_am")
+                    has_am = cached_has_am if isinstance(cached_has_am, bool) else None
+                return dock_type, has_am
 
         _LOGGER.debug("Starting dock type discovery")
         await self.status.refresh()
@@ -402,7 +415,9 @@ class PropertiesApi(Trait):
         else:
             dock_type = self.status.dock_type
         await self._set_cached_trait_data("dock_type", dock_type)
-        return dock_type
+        if (has_am := self.status.has_am) is not None:
+            await self._set_cached_trait_data("dock_has_am", has_am)
+        return dock_type, has_am
 
     async def _get_cached_trait_data(self, name: str) -> Any:
         """Get the dock type from the status trait or cache."""
