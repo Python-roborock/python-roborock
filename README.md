@@ -52,20 +52,24 @@ async def main():
     # Create a device manager that can discover devices.
     user_params = UserParams(username=email_address, user_data=user_data)
     device_manager = await create_device_manager(user_params)
-    devices = await device_manager.get_devices()
+    try:
+        devices = await device_manager.get_devices()
 
-    # Get all vacuum devices. Each device generation has different capabilities
-    # and APIs available so to find vacuums we filter by the v1 PropertiesApi.
-    for device in devices:
-        if not device.v1_properties:
-            continue
+        # Get all vacuum devices. Each device generation has different capabilities
+        # and APIs available so to find vacuums we filter by the v1 PropertiesApi.
+        for device in devices:
+            if not device.v1_properties:
+                continue
 
-        # The PropertiesAPI has traits different device commands such as getting
-        # status, sending clean commands, etc. For this example we send a
-        # command to refresh the current device status.
-        status_trait = device.v1_properties.status
-        await status_trait.refresh()
-        print(status_trait)
+            # The PropertiesAPI has traits different device commands such as getting
+            # status, sending clean commands, etc. For this example we send a
+            # command to refresh the current device status.
+            status_trait = device.v1_properties.status
+            await status_trait.refresh()
+            print(status_trait)
+    finally:
+        # Release the network resources held by the device manager.
+        await device_manager.close()
 
 asyncio.run(main())
 ```
@@ -76,15 +80,16 @@ asyncio.run(main())
 The library interacts with devices through specific API properties based on the device protocol:
 
 *   **Standard Vacuums (V1 Protocol)**: Most robot vacuums use this. Interaction is done through `device.v1_properties`, which contains traits like `status`, `consumables`, and `maps`. Use the `command` trait for actions like starting or stopping cleaning.
-*   **Wet/Dry Vacuums & Washing Machines (A01 Protocol)**: Devices like the Dyad and Zeo use this. Interaction is done through `device.a01_properties` using `query_values()` and `set_value()`.
+*   **Wet/Dry Vacuums & Washing Machines (A01 Protocol)**: Devices like the Dyad and Zeo use this. Interaction is done through `device.dyad` and `device.zeo` using `query_values()` and `set_value()`.
+*   **Newer Vacuums (B01 Protocol)**: Devices like the Q7 and Q10 use a newer protocol instead of V1. Interaction is done through `device.b01_q7_properties` or `device.b01_q10_properties`.
 
 You can find detailed documentation for [Devices](https://python-roborock.github.io/python-roborock/roborock/devices/device.html) and [Traits](https://python-roborock.github.io/python-roborock/roborock/devices/traits.html).
 
 
 ## Supported devices
 
-You can find what devices are supported
-[here](https://python-roborock.readthedocs.io/en/latest/supported_devices.html).
+You can find the per-model feature matrix in
+[SUPPORTED_FEATURES.md](SUPPORTED_FEATURES.md), which is generated from `device_info.yaml`.
 Please note this may not immediately contain the latest devices.
 
 
