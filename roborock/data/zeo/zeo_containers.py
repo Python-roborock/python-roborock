@@ -1,6 +1,7 @@
 """Data containers for Zeo (washing machine / dryer) devices."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from ..containers import RoborockBase
 from .zeo_code_mappings import (
@@ -18,26 +19,118 @@ from .zeo_code_mappings import (
 
 
 @dataclass
-class ZeoStartParams(RoborockBase):
-    """Parameters that must be bundled with a START command.
+class ZeoWashRecord(RoborockBase):
+    """A single entry in the device's wash-history log (DP 10008)."""
 
-    All Zeo devices require ``mode`` and ``program`` to be sent together
-    with the start signal. The remaining fields are optional and only
-    included when the device reports a non-None value.
+    ctrl_type: int = 0
+    """Control type of the programme (2 = app, 1 = panel)."""
+
+    prog_type: ZeoProgram | None = None
+
+    category: ZeoMode | None = None
+
+    end_type: int = 0
+    """End type (1 = completed, 2 = cancelled/failed)."""
+
+    duration: int = 0
+    """Programme duration in minutes (0 for entries that never ran)."""
+
+    t: int = 0
+    """Start timestamp (Unix seconds)."""
+
+    end_t: int = 0
+    """End timestamp (Unix seconds)."""
+
+
+@dataclass
+class ZeoWashLog(RoborockBase):
+    """Wash-history log reported at DP 10008 (JSON string)."""
+
+    cnt: int = 0
+    """Total number of log entries."""
+
+    wash_cnt: int = 0
+    """Total wash count."""
+
+    dry_cnt: int = 0
+    """Total dry count."""
+
+    wash_dry_cnt: int = 0
+    """Total wash-and-dry count."""
+
+    washes: list[ZeoWashRecord] = field(default_factory=list)
+    """The individual wash records (oldest → newest)."""
+
+
+@dataclass
+class ZeoProductInfo(RoborockBase):
+    """Device product information reported at DP 10005."""
+
+    sn: str | None = None
+    ssid: str | None = None
+    timezone: str | None = None
+    posix_timezone: str | None = None
+    ip: str | None = None
+    mac: str | None = None
+    rssi: int | None = None
+    oba: dict[str, Any] | None = None
+
+
+@dataclass
+class ZeoSoundPackageInfo(RoborockBase):
+    """Sound/voice package state reported at DP 10004 and accepted by DP 10003.
+
+    Fields are optional because not every model reports the full set.
+    """
+
+    sid_in_use: int | None = None
+    sid_version: int | None = None
+    location: str | None = None
+    bom: str | None = None
+    language: str | None = None
+
+
+@dataclass
+class ZeoStartParams(RoborockBase):
+    """All parameters that may be sent with a START command.
+
+    ``mode`` and ``program`` are mandatory for every device.  Every other
+    field is optional — when ``None`` it is simply omitted from the MQTT
+    payload, so the same superset works for washers and dryers alike.
     """
 
     mode: ZeoMode
     program: ZeoProgram
+
+    # Washer
     temperature: ZeoTemperature | None = None
     rinse: ZeoRinse | None = None
     spin: ZeoSpin | None = None
     drying_mode: ZeoDryingMode | None = None
 
+    # Dryer
+    drying_method: ZeoDryingMethod | None = None
+    steam_volume: ZeoSteamVolume | None = None
+    # Timed-program running duration in minutes (DP 234).
+    # This is a fixed parameter of the programme config.
+    # TODO(program-config): once a programme table exists, this should be
+    # auto-populated from the programme config instead of passed by the caller.
+    total_time: int | None = None  # depends on programme configs
+
+    # Optional across both device families
+    soak: ZeoSoak | None = None
+    dry_and_care: ZeoDryAndCare | None = None
+
+    # Feature-gated start options (DP 258 / DP 255). These come from
+    # the programme's config ``defaultIonStatus`` and the UI's
+    # ``wash_dry_linked`` state
+    ion_deodorization: bool | None = None
+    wash_dry_linked: bool | None = None
+
 
 # ── DP 222 (LoadCloudProgram) bitfield decoder ──────────────────────────
-# The official app packs all custom-program parameters into a single
-# 32-bit integer at DP 222.  This mirrors WasherDpsCache.customMode in
-# module 725 of the React Native plugin bundle.
+# All custom-program parameters are packed into a single
+# 32-bit integer at DP 222.
 
 
 @dataclass
@@ -45,8 +138,8 @@ class ZeoCustomMode(RoborockBase):
     """Decoded custom programme parameters from DP 222 (LoadCloudProgram).
 
     Null / absent fields are represented as ``0`` which matches the
-    official app's behaviour (the right-shifted-and-masked value is
-    always non-negative).
+    device's behaviour (the right-shifted-and-masked value is always
+    non-negative).
     """
 
     program: ZeoProgram
@@ -77,7 +170,7 @@ class ZeoCustomMode(RoborockBase):
     """Steam volume (bits 28-30)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 239)."""
+    """Total programme time in minutes (from DP 239 on washers)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoCustomMode":
@@ -101,8 +194,7 @@ class ZeoDryerCustomMode(RoborockBase):
     """Decoded custom programme from DP 222 for a standalone dryer.
 
     Dryers pack a different (shorter) bitfield than washers — only 5
-    fields after program/mode.  Mirrors ``WasherDpsCache.dryerCustomMode``
-    in module 725 of the plugin bundle.
+    fields after program/mode.
     """
 
     program: ZeoProgram
@@ -121,7 +213,7 @@ class ZeoDryerCustomMode(RoborockBase):
     """Steam volume (bits 17-19)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 239)."""
+    """Total programme time in minutes (from DP 234 on dryers)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoDryerCustomMode":
