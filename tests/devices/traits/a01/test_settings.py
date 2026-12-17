@@ -13,7 +13,7 @@ from roborock.data.zeo.zeo_code_mappings import (
     ZeoSoftenerExpansionType,
     ZeoSoftenerType,
 )
-from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo
+from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo, ZeoStartParams
 from roborock.devices.traits.a01.device_feature import ZeoFeatures, is_dryer
 from roborock.devices.traits.a01.settings import ZeoSettingTrait
 from roborock.roborock_message import RoborockZeoProtocol
@@ -407,3 +407,29 @@ async def test_set_sound_package_accepts_dataclass() -> None:
     dps = _published_dps(channel)
     assert set(dps) == {int(RoborockZeoProtocol.SET_SOUND_PACKAGE)}
     assert json.loads(dps[int(RoborockZeoProtocol.SET_SOUND_PACKAGE)]) == package.as_dict()
+
+
+async def test_save_cloud_program_requires_loaded_features() -> None:
+    """Cannot choose between adapted and legacy save without loaded capabilities."""
+    channel = FakeChannel()
+    settings = _make_settings(channel, features=None)
+    params = ZeoStartParams(mode=1, program=1)  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="not loaded yet"):
+        await settings.save_cloud_program(params)
+    assert channel.published_messages == []
+
+
+async def test_save_cloud_program_trigger_selection() -> None:
+    """Adapted-programmable devices use DP 254; others fall back to DP 221."""
+    params = ZeoStartParams(mode=1, program=1)  # type: ignore[arg-type]
+
+    channel = FakeChannel()
+    settings = _make_settings(channel, features=_feature(adapted_custom_program=True))
+    await settings.save_cloud_program(params)
+    assert _published_dps(channel)[int(RoborockZeoProtocol.SAVE_ADAPTED_CLOUD_PROGRAM)] == 1
+
+    channel = FakeChannel()
+    settings = _make_settings(channel, features=_feature(adapted_custom_program=False))
+    await settings.save_cloud_program(params)
+    assert _published_dps(channel)[int(RoborockZeoProtocol.CUSTOM_PARAM_SAVE)] == 1

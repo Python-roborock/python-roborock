@@ -1,8 +1,8 @@
-"""Tests for eagerly built Zeo status and feature traits.
+"""Tests for the typed Zeo traits (command/settings/status).
 
-The traits are built eagerly and projected from the same raw datapoints that
-feed ``values``: unsolicited pushes, query responses, and the initial cloud
-status snapshot.
+Unlike the lazy design, these traits are built eagerly and are projected from
+the same raw datapoints that feed ``values``: unsolicited pushes, query
+responses, and the initial cloud status snapshot.
 """
 
 import pytest
@@ -29,14 +29,6 @@ def fake_channel_fixture() -> FakeChannel:
 @pytest.fixture(name="zeo_api")
 def zeo_api_fixture(fake_channel: FakeChannel) -> ZeoApi:
     return ZeoApi(fake_channel)  # type: ignore[arg-type]
-
-
-async def test_zeo_traits_are_built_eagerly(zeo_api: ZeoApi) -> None:
-    """The typed traits exist (and are empty) before any message arrives."""
-    assert zeo_api.settings.mode is None
-    assert zeo_api.status.state is None
-    assert zeo_api.status.washing_left is None
-    assert zeo_api.features is None
 
 
 async def test_zeo_traits_track_pushes(zeo_api: ZeoApi, fake_channel: FakeChannel) -> None:
@@ -105,6 +97,14 @@ async def test_features_updated_from_unsubscribed_query(zeo_api: ZeoApi, fake_ch
 def test_protocol_sound_state_alias_kept() -> None:
     """SND_STATE remains a backward-compatible alias for SOUND_PACKAGE_INFO."""
     assert RoborockZeoProtocol.SND_STATE is RoborockZeoProtocol.SOUND_PACKAGE_INFO
+
+
+async def test_zeo_traits_are_built_eagerly(zeo_api: ZeoApi) -> None:
+    """The typed traits exist (and are empty) before any message arrives."""
+    assert zeo_api.settings.mode is None
+    assert zeo_api.status.state is None
+    assert zeo_api.features is None
+    assert zeo_api.command is not None
 
 
 async def test_update_sound_package_info_returns_dataclass(zeo_api: ZeoApi, fake_channel: FakeChannel) -> None:
