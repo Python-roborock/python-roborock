@@ -15,9 +15,11 @@ from roborock.callbacks import CallbackList
 from roborock.data import HomeDataDevice, HomeDataProduct
 from roborock.diagnostics import redact_device_data
 from roborock.exceptions import RoborockException
-from roborock.roborock_message import RoborockMessage
+from roborock.protocols.online_notice import decode_online_notice
+from roborock.roborock_message import RoborockMessage, RoborockMessageProtocol
 from roborock.util import RoborockLoggerAdapter
 
+from .online_tracker import OnlineTracker
 from .traits import Trait
 from .traits.traits_mixin import TraitsMixin
 from .transport.channel import Channel
@@ -77,6 +79,7 @@ class RoborockDevice(ABC, TraitsMixin):
         self._unsub: Callable[[], None] | None = None
         self._ready_callbacks = CallbackList["RoborockDevice"]()
         self._has_connected = False
+        self._online_tracker = OnlineTracker(self._logger)
 
     @property
     def duid(self) -> str:
@@ -119,6 +122,20 @@ class RoborockDevice(ABC, TraitsMixin):
         for adjusting behavior like polling frequency.
         """
         return self._channel.is_local_connected
+
+    @property
+    def is_online(self) -> bool | None:
+        """Return whether the device is online, or None until something arrives.
+
+        The Roborock cloud's online notice sets it to what the notice says and any
+        other message means online. It is the last thing heard, unlike
+        `is_connected`, which is the state of our own session.
+        """
+        return self._online_tracker.is_online
+
+    def add_online_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
+        """Add a callback to be notified when `is_online` changes."""
+        return self._online_tracker.add_online_listener(callback)
 
     def add_ready_callback(self, callback: DeviceReadyCallback) -> Callable[[], None]:
         """Add a callback to be notified when the device is ready.
@@ -249,12 +266,23 @@ class RoborockDevice(ABC, TraitsMixin):
     def _on_message(self, message: RoborockMessage) -> None:
         """Handle incoming messages from the device."""
         self._logger.debug("Received message from device: %s", message)
+        if message.protocol != RoborockMessageProtocol.DEVICE_ONLINE:
+            self._online_tracker.set_online(True)
+            return
+        try:
+            self._online_tracker.set_online(decode_online_notice(message))
+        except RoborockException as e:
+            self._logger.debug("Ignoring malformed online notice: %s", e)
 
     def diagnostic_data(self) -> dict[str, Any]:
         """Return diagnostics information about the device."""
         extra: dict[str, Any] = {}
         if self.v1_properties:
             extra["traits"] = self.v1_properties.as_dict()
+        elif self.dyad:
+            extra["traits"] = self.dyad.as_dict()
+        elif self.zeo:
+            extra["traits"] = self.zeo.as_dict()
         elif self.b01_q10_properties:
             extra["traits"] = self.b01_q10_properties.as_dict()
         return redact_device_data(

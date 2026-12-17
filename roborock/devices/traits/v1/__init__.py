@@ -45,6 +45,12 @@ optional traits:
     - `requires_dock_features` - If set, this is a function that accepts a `RoborockDockFeatures`
         and returns a boolean indicating whether the trait is supported for that dock.
 
+Traits that need constructor arguments, gating on both device and dock features, or
+other extra conditions are created explicitly in `PropertiesApi.discover_features`.
+Traits gated there by a `supports_*` helper bypass `_is_supported`, so the attributes
+above have no effect on them; the other explicitly created traits are still gated
+through `_is_supported`.
+
 Additionally, DeviceFeaturesTrait has a method `is_field_supported` that is used to
 check individual trait field values. This is a more fine grained version to allow
 optional fields in a dataclass, vs the above feature checks that apply to an entire
@@ -69,19 +75,24 @@ from roborock.roborock_message import RoborockDataProtocol, RoborockMessage
 from roborock.web_api import UserWebApiClient
 
 from . import (
+    camera,
     child_lock,
     clean_summary,
+    collision_avoidance,
     command,
     common,
     consumeable,
+    customize_clean_mode,
     device_features,
     do_not_disturb,
+    dust_collection,
     dust_collection_mode,
     flow_led_status,
     home,
     led_status,
     map_content,
     maps,
+    mop_dryer,
     network_info,
     obstacle_photos,
     rooms,
@@ -92,19 +103,24 @@ from . import (
     volume,
     wash_towel_mode,
 )
+from .camera import CameraTrait
 from .child_lock import ChildLockTrait
 from .clean_summary import CleanSummaryTrait
+from .collision_avoidance import CollisionAvoidanceModeTrait, CollisionAvoidanceTrait
 from .command import CommandTrait
 from .common import V1TraitMixin
 from .consumeable import ConsumableTrait
+from .customize_clean_mode import CustomizeCleanModeTrait
 from .device_features import DeviceFeaturesTrait
 from .do_not_disturb import DoNotDisturbTrait
-from .dust_collection_mode import DustCollectionModeTrait
+from .dust_collection import DustCollectionTrait
+from .dust_collection_mode import DustCollectionModeTrait, supports_dust_collection_mode
 from .flow_led_status import FlowLedStatusTrait
 from .home import HomeTrait
 from .led_status import LedStatusTrait
 from .map_content import MapContentTrait
 from .maps import MapsTrait
+from .mop_dryer import MopDryerTrait
 from .network_info import NetworkInfoTrait
 from .obstacle_photos import ObstaclePhotoTrait
 from .rooms import RoomsTrait
@@ -119,19 +135,24 @@ _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
     "PropertiesApi",
+    "camera",
     "child_lock",
     "clean_summary",
+    "collision_avoidance",
     "command",
     "common",
     "consumeable",
+    "customize_clean_mode",
     "device_features",
     "do_not_disturb",
+    "dust_collection",
     "dust_collection_mode",
     "flow_led_status",
     "home",
     "led_status",
     "map_content",
     "maps",
+    "mop_dryer",
     "network_info",
     "obstacle_photos",
     "rooms",
@@ -167,14 +188,20 @@ class PropertiesApi(Trait):
     routines: RoutinesTrait
 
     # Optional features that may not be supported on all devices
+    camera: CameraTrait | None = None
     child_lock: ChildLockTrait | None = None
+    collision_avoidance: CollisionAvoidanceTrait | None = None
+    collision_avoidance_mode: CollisionAvoidanceModeTrait | None = None
     led_status: LedStatusTrait | None = None
     flow_led_status: FlowLedStatusTrait | None = None
     valley_electricity_timer: ValleyElectricityTimerTrait | None = None
     dust_collection_mode: DustCollectionModeTrait | None = None
+    dust_collection: DustCollectionTrait | None = None
     wash_towel_mode: WashTowelModeTrait | None = None
     smart_wash_params: SmartWashParamsTrait | None = None
     obstacle_photos: ObstaclePhotoTrait | None = None
+    mop_dryer: MopDryerTrait | None = None
+    customize_clean_mode: CustomizeCleanModeTrait | None = None
 
     def __init__(
         self,
@@ -253,6 +280,7 @@ class PropertiesApi(Trait):
         if self._unsub:
             self._unsub()
             self._unsub = None
+        self.status.close()
 
     def _on_dps_update(self, dps: dict[RoborockDataProtocol, Any]) -> None:
         """Handle incoming messages from the device.
@@ -280,6 +308,34 @@ class PropertiesApi(Trait):
             wash_towel_mode._rpc_channel = self._get_rpc_channel(wash_towel_mode)  # type: ignore[assignment]
             self.wash_towel_mode = wash_towel_mode
 
+        # The dust collection mode needs both device and dock features
+        if self.dust_collection_mode is None and supports_dust_collection_mode(self.device_features, dock_features):
+            dust_collection_mode = DustCollectionModeTrait()
+            dust_collection_mode._rpc_channel = self._get_rpc_channel(dust_collection_mode)
+            self.dust_collection_mode = dust_collection_mode
+
+        if self.dust_collection is None and self._is_supported(DustCollectionTrait, "dust_collection", dock_features):
+            dust_collection = DustCollectionTrait(self.device_features)
+            dust_collection._rpc_channel = self._get_rpc_channel(dust_collection)  # type: ignore[assignment]
+            self.dust_collection = dust_collection
+
+        if self.customize_clean_mode is None and self._is_supported(
+            CustomizeCleanModeTrait, "customize_clean_mode", dock_features
+        ):
+            customize_clean_mode = CustomizeCleanModeTrait(self.device_features)
+            customize_clean_mode._rpc_channel = self._get_rpc_channel(customize_clean_mode)  # type: ignore[assignment]
+            self.customize_clean_mode = customize_clean_mode
+
+        # Two-level devices get CollisionAvoidanceModeTrait instead of the on/off switch.
+        if (
+            self.collision_avoidance is None
+            and self._is_supported(CollisionAvoidanceTrait, "collision_avoidance", dock_features)
+            and not self.device_features.is_two_gears_no_collision_supported
+        ):
+            collision_avoidance = CollisionAvoidanceTrait()
+            collision_avoidance._rpc_channel = self._get_rpc_channel(collision_avoidance)
+            self.collision_avoidance = collision_avoidance
+
         if self.obstacle_photos is None and self._is_supported(ObstaclePhotoTrait, "obstacle_photos", dock_features):
             obstacle_photos = ObstaclePhotoTrait(self._rpc_channel)
             obstacle_photos._rpc_channel = self._get_rpc_channel(obstacle_photos)
@@ -296,7 +352,8 @@ class PropertiesApi(Trait):
 
             # Union args may not be in declared order
             item_type = union_args[0] if union_args[1] is type(None) else union_args[1]
-            if item_type is ObstaclePhotoTrait:
+            # Created above with constructor arguments or extra gating
+            if item_type in (ObstaclePhotoTrait, CollisionAvoidanceTrait, DustCollectionModeTrait):
                 continue
             if not self._is_supported(item_type, item.name, dock_features):
                 _LOGGER.debug("Trait '%s' not supported, skipping", item.name)

@@ -4,10 +4,13 @@ This module provides `V1VacuumSimulator` which simulates the firmware state
 machine and JSON RPC commands for V1 vacuum cleaners.
 """
 
+import gzip
+import hashlib
 import json
 import logging
+import struct
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from enum import Enum
 from typing import Any
@@ -18,6 +21,7 @@ from roborock.data.v1 import RoborockStateCode
 from roborock.data.v1.v1_code_mappings import (
     RoborockChargeStatus,
     RoborockCleanType,
+    RoborockDockDustCollectionModeCode,
     RoborockDockErrorCode,
     RoborockDockTypeCode,
     RoborockErrorCode,
@@ -37,10 +41,12 @@ from roborock.data.v1.v1_containers import (
 )
 from roborock.devices.cache import DeviceCache, InMemoryCache
 from roborock.devices.rpc.v1_channel import V1Channel
+from roborock.protocol import Utils
 from roborock.protocols.v1_protocol import SecurityData
 from roborock.roborock_message import RoborockDataProtocol, RoborockMessage, RoborockMessageProtocol
 from roborock.testing.channel import FakeChannel
 from roborock.testing.simulator import RoborockDeviceSimulator
+from roborock.util import get_next_int
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -165,6 +171,33 @@ DEFAULT_LAST_CLEAN_RECORD = CleanRecord(
 )
 
 
+# Eight character endpoint, matching the width of the map response header field.
+MAP_ENDPOINT = "fakeendp"
+
+# Minimum side length in cells of the simulated map image.
+MAP_IMAGE_SIZE = 32
+
+_MAP_FILE_HEADER_LEN = 20
+_MAP_CELL_SIZE_MM = 50
+_MAP_IMAGE_PADDING = 2
+_IMAGE_BLOCK_TYPE = 2
+_PATH_BLOCK_TYPE = 3
+_POSE_BLOCK_TYPE = 8
+_MOP_BLOCK_TYPE = 18
+_DIGEST_BLOCK_TYPE = 1024
+_MAP_INSIDE = 0xFF
+
+
+def _path_point(index: int) -> bytes:
+    """A deterministic path point, so tests can assert on exact bytes."""
+    return struct.pack("<HH", 20000 + index * 10, 21000 + index * 7)
+
+
+def _block(block_type: int, payload: bytes, extra_header: bytes = b"") -> bytes:
+    """Frame one map block: type, header length, payload length, header, payload."""
+    return struct.pack("<HHI", block_type, 8 + len(extra_header), len(payload)) + extra_header + payload
+
+
 class V1VacuumSimulator(RoborockDeviceSimulator):
     """Firmware simulator for a V1/L01 vacuum device.
 
@@ -202,6 +235,7 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
         self.clean_summary = clean_summary or replace(DEFAULT_CLEAN_SUMMARY)
         self.last_clean_record = last_clean_record or replace(DEFAULT_LAST_CLEAN_RECORD)
         self.custom_handlers = custom_handlers or {}
+        self.dust_collection_mode = RoborockDockDustCollectionModeCode.balanced
 
         # Set up default handlers dictionary
         self.default_handlers: dict[str, Callable[[Any], Any]] = {
@@ -219,10 +253,28 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
             "reset_consumable": self._handle_reset_consumable,
             "app_get_init_status": self._handle_app_get_init_status,
             "get_network_info": self._handle_get_network_info,
+            "get_map_v1": lambda params: self.build_map_bytes(),
+            "get_dust_collection_mode": lambda params: {"mode": self.dust_collection_mode.value},
+            "set_dust_collection_mode": self._handle_set_dust_collection_mode,
+            "get_dust_collection_switch_status": lambda params: {"status": self.status.auto_dust_collection},
+            "set_dust_collection_switch_status": self._handle_set_dust_collection_switch_status,
+            "app_start_collect_dust": self._handle_app_start_collect_dust,
+            "app_stop_collect_dust": self._handle_app_stop_collect_dust,
         }
 
+        # The simulated robot's own view of its map. Tests extend the path
+        # with advance_path() and move the robot via robot_position.
+        # Set map_parts > 1 (and optionally map_part_order) to split map
+        # responses across MAP_RESPONSE_PART (300) and MAP_RESPONSE (301) frames.
+        self.path_length = 0
+        self.robot_position = (25000, 24000, 90)
+        self.map_parts = 1
+        self.map_part_order: Sequence[int] | None = None
+
         self.device_cache = DeviceCache(self.duid, InMemoryCache())
-        self.security_data = SecurityData(endpoint="fake_endpoint", nonce=b"fake_nonce_16bytes")
+        # The endpoint must fit the eight byte map response header field and the
+        # nonce must be a valid sixteen byte AES key for map responses to decode.
+        self.security_data = SecurityData(endpoint=MAP_ENDPOINT, nonce=b"fake_nonce_16byt")
         local_session = Mock(return_value=self.local_channel)
 
         self._v1_channel = V1Channel(
@@ -297,6 +349,22 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
             self.status.water_box_mode = params[0]
         return "ok"
 
+    def _handle_set_dust_collection_mode(self, params: Any) -> str:
+        self.dust_collection_mode = RoborockDockDustCollectionModeCode(params["mode"])
+        return "ok"
+
+    def _handle_set_dust_collection_switch_status(self, params: Any) -> str:
+        self.status.auto_dust_collection = params["status"]
+        return "ok"
+
+    def _handle_app_start_collect_dust(self, params: Any) -> str:
+        self.status.state = RoborockStateCode.emptying_the_bin
+        return "ok"
+
+    def _handle_app_stop_collect_dust(self, params: Any) -> str:
+        self.status.state = RoborockStateCode.charging
+        return "ok"
+
     def _handle_reset_consumable(self, params: Any) -> str:
         if isinstance(params, list) and len(params) > 0:
             consumable_name = params[0]
@@ -333,6 +401,89 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
     def _handle_get_network_info(self, params: Any) -> dict[str, Any]:
         return _serialize_dataclass(self.network_info)
 
+    # --- Simulated map -------------------------------------------------
+
+    def advance_path(self, count: int) -> None:
+        """Extend the current path, as the robot does while it cleans."""
+        self.path_length += count
+
+    def path_payload(self, start: int, count: int) -> bytes:
+        """The point records for a range of the current path."""
+        return b"".join(_path_point(i) for i in range(start, start + count))
+
+    def mop_payload(self, start: int, count: int) -> bytes:
+        """The mop flags for a range of the current path, alternating per point."""
+        return bytes(i % 2 for i in range(start, start + count))
+
+    def _pose_block(self) -> bytes:
+        return _block(_POSE_BLOCK_TYPE, struct.pack("<iii", *self.robot_position))
+
+    def _path_blocks(self, start: int, count: int) -> bytes:
+        """Blocks 3 and 18 for a range of the path, as both a map and a page carry them."""
+        return _block(_PATH_BLOCK_TYPE, self.path_payload(start, count), struct.pack("<III", count, 4, 0)) + _block(
+            _MOP_BLOCK_TYPE, self.mop_payload(start, count)
+        )
+
+    def build_map_bytes(self) -> bytes:
+        """Build a decompressed map file reflecting the current robot state."""
+        # Full-map image offsets are cells; path and robot coordinates are millimetres.
+        points = [self.robot_position[:2], *struct.iter_unpack("<HH", self.path_payload(0, self.path_length))]
+        xs = [x // _MAP_CELL_SIZE_MM for x, _ in points]
+        ys = [y // _MAP_CELL_SIZE_MM for _, y in points]
+        left = max(0, min(xs) - _MAP_IMAGE_PADDING)
+        top = max(0, min(ys) - _MAP_IMAGE_PADDING)
+        width = max(MAP_IMAGE_SIZE, max(xs) - left + _MAP_IMAGE_PADDING + 1)
+        height = max(MAP_IMAGE_SIZE, max(ys) - top + _MAP_IMAGE_PADDING + 1)
+        image = _block(
+            _IMAGE_BLOCK_TYPE,
+            bytes([_MAP_INSIDE]) * (width * height),
+            struct.pack("<Iiiii", 0, top, left, height, width),
+        )
+        body = image + self._path_blocks(0, self.path_length) + self._pose_block()
+        digest_header = struct.pack("<HHI", _DIGEST_BLOCK_TYPE, 8, 20)
+        header = struct.pack("<2sHIHHII", b"rr", _MAP_FILE_HEADER_LEN, len(body) + len(digest_header) + 20, 1, 0, 0, 0)
+        data = header + body + digest_header
+        return data + hashlib.sha1(data, usedforsecurity=False).digest()
+
+    def _map_response_messages(self, request_id: int, map_bytes: bytes) -> list[RoborockMessage]:
+        """Frame the map as one or more encrypted binary messages as the device sends."""
+        if self.map_parts < 1:
+            raise ValueError("map_parts must be at least 1")
+        body = Utils.encrypt_cbc(gzip.compress(map_bytes), self.security_data.nonce)
+        header = struct.pack("<8s8sH6s", self.security_data.endpoint.encode(), bytes(8), request_id & 0xFFFF, bytes(6))
+        if self.map_parts == 1:
+            if self.map_part_order is not None and list(self.map_part_order) != [0]:
+                raise ValueError("map_part_order must be a permutation of range(map_parts)")
+            return [RoborockMessage(protocol=RoborockMessageProtocol.MAP_RESPONSE, payload=header + body)]
+        if self.map_parts > len(body):
+            raise ValueError("map_parts cannot exceed encrypted map body length")
+
+        # Keep the 24-byte header intact on the first part and split the encrypted
+        # body evenly into map_parts non-empty contiguous slices.
+        total = len(body)
+        boundaries = [(i * total) // self.map_parts for i in range(self.map_parts + 1)]
+        chunks = [body[boundaries[i] : boundaries[i + 1]] for i in range(self.map_parts)]
+        chunks[0] = header + chunks[0]
+        random_id = get_next_int(10000, 99999)
+        timestamp = int(time.time())
+        messages = [
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.MAP_RESPONSE
+                if idx == len(chunks) - 1
+                else RoborockMessageProtocol.MAP_RESPONSE_PART,
+                payload=chunk,
+                seq=idx + 1,
+                random=random_id,
+                timestamp=timestamp,
+            )
+            for idx, chunk in enumerate(chunks)
+        ]
+        if self.map_part_order is not None:
+            if sorted(self.map_part_order) != list(range(self.map_parts)):
+                raise ValueError("map_part_order must be a permutation of range(map_parts)")
+            messages = [messages[i] for i in self.map_part_order]
+        return messages
+
     async def _handle_publish(self, message: RoborockMessage, channel: FakeChannel) -> None:
         if not message.payload:
             return
@@ -364,6 +515,12 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
         else:
             result = "ok"
 
+        if method == "get_map_v1" and error is None and isinstance(result, bytes):
+            # Custom handlers return decompressed map bytes, just like the default.
+            for map_msg in self._map_response_messages(msg_id, result):
+                channel.notify_subscribers(map_msg)
+            return
+
         response_data = {
             "dps": {"102": json.dumps({"id": msg_id, "result": result, "error": error})},
             "t": int(time.time()),
@@ -377,6 +534,8 @@ class V1VacuumSimulator(RoborockDeviceSimulator):
 
     def trigger_push_update(self) -> None:
         """Trigger an unsolicited push state update to all subscribers."""
+        if not self._is_online:
+            return
         dps_payload = {
             str(int(RoborockDataProtocol.STATE)): self.status.state.value if self.status.state else 0,
             str(int(RoborockDataProtocol.BATTERY)): self.status.battery,

@@ -1,7 +1,9 @@
 """Tests for the Roborock Q10 (B01/ss07) map parser."""
 
 import io
+import struct
 from pathlib import Path
+from typing import Any
 
 import pytest
 from PIL import Image
@@ -9,12 +11,15 @@ from PIL import Image
 from roborock.exceptions import RoborockException
 from roborock.map.b01_grid_layers import LAYER_BACKGROUND, LAYER_FLOOR, LAYER_WALL
 from roborock.map.b01_q10_map_parser import (
-    B01Q10MapParser,
+    Q10MapPacketKind,
+    Q10Obstacle,
+    Q10Point,
     Q10Room,
     classify_q10_cell,
     is_map_packet,
     is_trace_packet,
     lz4_block_decompress,
+    parse_clean_record_detail,
     parse_map_packet,
     parse_trace_packet,
 )
@@ -96,7 +101,7 @@ def test_lz4_block_roundtrip_all_literals() -> None:
     block.append(0x0F << 4)
     block.append(len(original) - 15)
     block += original
-    assert lz4_block_decompress(bytes(block)) == original
+    assert lz4_block_decompress(bytes(block), max_output_size=len(original)) == original
 
 
 def test_lz4_block_back_reference() -> None:
@@ -104,7 +109,14 @@ def test_lz4_block_back_reference() -> None:
     # seq1: 1 literal 'A', then match (offset 1, length 4+4=8) -> 'A' x9.
     # seq2: final literals-only token (0 literals) ends the block per LZ4 spec.
     block = bytes([0x14, ord("A"), 0x01, 0x00, 0x00])
-    assert lz4_block_decompress(block) == b"A" * 9
+    assert lz4_block_decompress(block, max_output_size=9) == b"A" * 9
+
+
+def test_lz4_block_rejects_output_over_limit() -> None:
+    block = bytes([0x14, ord("A"), 0x01, 0x00, 0x00])
+
+    with pytest.raises(RoborockException, match="maximum output size"):
+        lz4_block_decompress(block, max_output_size=8)
 
 
 def test_is_map_packet() -> None:
@@ -141,11 +153,11 @@ def test_packet_layers_decompose_q10_fixture() -> None:
     """The Q10 synthetic fixture splits into floor + per-room layers."""
     layers = parse_map_packet(_payload()).layers
     assert layers.class_counts.get(LAYER_FLOOR) == 26
-    assert {room.id: room.name for room in layers.rooms} == {2: "Living Room", 3: "Bedroom"}
+    assert {room.id: room.name for room in layers.rooms} == {2: "Living Room", 3: "bedroom"}
 
     living = layers.render_room(2, (255, 0, 0, 255))
     image = Image.open(io.BytesIO(living))
-    opaque = sum(1 for *_rgb, alpha in image.getdata() if alpha > 0)
+    opaque = sum(1 for alpha in image.getchannel("A").tobytes() if alpha > 0)
     assert opaque == next(room.pixel_count for room in layers.rooms if room.id == 2)
 
 
@@ -157,37 +169,6 @@ def test_parse_map_packet_allows_zero_room_metadata() -> None:
     assert packet.height == 2
     assert packet.grid == grid
     assert packet.rooms == []
-
-
-def test_parser_renders_distinct_background_floor_and_walls() -> None:
-    """Background must not hide the wall layer by sharing its color."""
-    grid = bytes([243, 240, 249, 8])
-    payload = _synthetic_map_payload(width=4, decoded_layout=grid + b"\x01\x00")
-    parser = B01Q10MapParser()
-
-    parsed = parser.parse(payload)
-
-    assert parsed.image_content is not None
-    image = Image.open(io.BytesIO(parsed.image_content))
-    scale = parser.config.map_scale
-    assert image.getpixel((0, 0)) == (0, 0, 0, 0)
-    assert image.getpixel((scale, 0)) == (32, 115, 185, 255)
-    assert image.getpixel((scale * 2, 0)) == (93, 109, 126, 255)
-    assert image.getpixel((scale * 3, 0)) == (133, 193, 233, 255)
-
-
-def test_parser_gives_adjacent_rooms_distinct_palette_colors() -> None:
-    """Repeated V1 palette entries do not merge neighboring Q10 rooms."""
-    grid = bytes([2 * 4, 12 * 4])
-    payload = _synthetic_map_payload(width=2, decoded_layout=grid + b"\x01\x00")
-    parser = B01Q10MapParser()
-
-    parsed = parser.parse(payload)
-
-    assert parsed.image_content is not None
-    image = Image.open(io.BytesIO(parsed.image_content))
-    scale = parser.config.map_scale
-    assert image.getpixel((0, 0)) != image.getpixel((scale, 0))
 
 
 def test_parse_map_packet_reads_header_height() -> None:
@@ -221,9 +202,9 @@ def test_parse_map_packet_dimensions_straddling_256() -> None:
 
 
 def test_room_name_normalization() -> None:
-    """Firmware ``rr_`` default names are normalized; custom names are titled."""
+    """Firmware ``rr_`` defaults are normalized; custom names stay verbatim."""
     assert Q10Room(id=2, raw_name="rr_living_room", pixel_value=8, pixel_count=9).name == "Living Room"
-    assert Q10Room(id=3, raw_name="bedroom", pixel_value=12, pixel_count=9).name == "Bedroom"
+    assert Q10Room(id=3, raw_name="bedroom", pixel_value=12, pixel_count=9).name == "bedroom"
 
 
 def test_room_pixel_count_matches_grid() -> None:
@@ -231,24 +212,6 @@ def test_room_pixel_count_matches_grid() -> None:
     for room in packet.rooms:
         assert room.pixel_value == (room.id * 4) & 0xFF
         assert room.pixel_count == packet.grid.count(room.pixel_value)
-
-
-def test_parser_renders_png_and_room_names() -> None:
-    parsed = B01Q10MapParser().parse(_payload())
-    assert parsed.image_content is not None
-    assert parsed.image_content[:8] == b"\x89PNG\r\n\x1a\n"  # PNG magic
-    assert parsed.map_data is not None
-    assert parsed.map_data.additional_parameters["room_names"] == {2: "Living Room", 3: "Bedroom"}
-
-
-def test_parse_packet_preserves_decoded_packet_api() -> None:
-    """The existing map trait can render a packet without re-decoding bytes."""
-    packet = parse_map_packet(_payload())
-
-    parsed = B01Q10MapParser().parse_packet(packet)
-
-    assert parsed.image_content is not None
-    assert parsed.map_data is not None
 
 
 def test_parse_rejects_non_map_packet() -> None:
@@ -356,10 +319,29 @@ def test_parse_trace_rejects_misaligned_points() -> None:
         parse_trace_packet(b"\x02\x01" + b"\x00" * 12 + b"\x01\x02\x03")
 
 
+@pytest.mark.parametrize("declared_count", [0, 2])
+def test_parse_trace_rejects_declared_count_mismatch(declared_count: int) -> None:
+    """An aligned body cannot silently disagree with the firmware count."""
+    payload = bytearray(_trace_payload([(10, 20)]))
+    payload[8:10] = declared_count.to_bytes(2, "big")
+
+    with pytest.raises(RoborockException, match="point count"):
+        parse_trace_packet(bytes(payload))
+
+
 def test_parse_rejects_bad_layout_length() -> None:
     payload = bytearray(_payload())
     payload[27:29] = (0xFFFF).to_bytes(2, "big")  # compressed length past the buffer
     with pytest.raises(RoborockException, match="invalid layout block length"):
+        parse_map_packet(bytes(payload))
+
+
+def test_parse_rejects_unreasonable_header_dimensions() -> None:
+    payload = bytearray(_payload())
+    payload[7:9] = (65535).to_bytes(2, "big")
+    payload[9:11] = (65535).to_bytes(2, "big")
+
+    with pytest.raises(RoborockException, match="supported grid size"):
         parse_map_packet(bytes(payload))
 
 
@@ -387,6 +369,32 @@ def _carpet_tail(width: int, height: int, carpet: bytes, erase: bytes = bytes([0
     return erase + (width * height).to_bytes(4, "big") + len(block).to_bytes(2, "big") + block
 
 
+def _map_detail_payload(
+    marker: bytes,
+    points: list[tuple[int, int]],
+    *,
+    version: int = 1,
+    opaque_value: int = 2,
+    heading: int = 3,
+    reserved: int = 0,
+    prefix: int = 0,
+    trailing: bytes = b"",
+) -> bytes:
+    """Build a neutral synthetic detail packet from the existing map fixture."""
+    header = (
+        version.to_bytes(2, "big")
+        + opaque_value.to_bytes(4, "big")
+        + len(points).to_bytes(4, "big")
+        + heading.to_bytes(2, "big", signed=True)
+        + reserved.to_bytes(2, "big")
+    )
+    point_table = b"".join(x.to_bytes(2, "big", signed=True) + y.to_bytes(2, "big", signed=True) for x, y in points)
+    history = bytes([prefix]) + header + point_table
+    payload = bytearray(FIXTURE.read_bytes() + _carpet_tail(8, 6, bytes(48)) + history + trailing)
+    payload[:2] = marker
+    return bytes(payload)
+
+
 def test_parse_carpet_mask_from_map_packet_tail() -> None:
     """A carpet mask after the erase section decodes to a same-dims grid.
 
@@ -406,13 +414,86 @@ def test_parse_carpet_mask_from_map_packet_tail() -> None:
 
     assert len(packet.erase_zones) == 1  # erase still parses
     assert packet.carpet_mask == bytes(carpet)
-    map_data = B01Q10MapParser().parsed_from_packet(packet).map_data
-    assert map_data is not None
-    assert map_data.carpet_map == {10, 20}  # flat grid indices of the carpet cells
 
 
 def test_parse_map_packet_without_carpet() -> None:
     assert parse_map_packet(FIXTURE.read_bytes()).carpet_mask is None
+
+
+def test_classify_current_clean_record_and_saved_map_packets() -> None:
+    """All known map markers retain an explicit semantic kind."""
+    current = FIXTURE.read_bytes()
+    clean_record = _map_detail_payload(b"\x03\x01", [(10, -20)])
+    saved_map = _map_detail_payload(b"\x04\x01", [(10, -20)])
+
+    assert is_map_packet(current)
+    assert parse_map_packet(current).kind is Q10MapPacketKind.CURRENT
+    assert parse_map_packet(clean_record).kind is Q10MapPacketKind.CLEAN_RECORD_DETAIL
+    assert parse_map_packet(saved_map).kind is Q10MapPacketKind.SAVED_MAP_DETAIL
+
+
+def test_parse_clean_record_historical_trace_with_unknown_tail() -> None:
+    """The bounded historical path is decoded without interpreting later bytes."""
+    packet = parse_clean_record_detail(
+        _map_detail_payload(b"\x03\x01", [(10, -20), (-30, 40)], trailing=b"future-section")
+    )
+
+    assert packet.trace is not None
+    assert [(point.x, point.y) for point in packet.trace.points] == [(10, -20), (-30, 40)]
+    assert packet.trace.heading == 3
+    assert packet.trace.robot_position == Q10Point(-30, 40)
+
+
+def test_zero_point_historical_trace_with_following_section() -> None:
+    """A zero-point path remains valid when a later section follows it."""
+    packet = parse_clean_record_detail(_map_detail_payload(b"\x03\x01", [], trailing=b"recorded-path"))
+
+    assert packet.trace is not None
+    assert packet.trace.points == []
+
+
+def test_historical_trace_is_not_inferred_for_other_packet_kinds() -> None:
+    """The validated ``03 01`` layout is not assumed for current or saved maps."""
+    current = parse_map_packet(_map_detail_payload(b"\x01\x01", [(10, -20)]))
+    saved_map = parse_map_packet(_map_detail_payload(b"\x04\x01", [(10, -20)]))
+
+    assert current.kind is Q10MapPacketKind.CURRENT
+    assert saved_map.kind is Q10MapPacketKind.SAVED_MAP_DETAIL
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"version": 2},
+        {"reserved": 1},
+        {"prefix": 1},
+    ],
+)
+def test_unsupported_historical_trace_header_is_ignored(kwargs: dict[str, Any]) -> None:
+    payload = _map_detail_payload(b"\x03\x01", [(10, -20)], **kwargs)
+    packet = parse_clean_record_detail(payload)
+
+    assert packet.trace is None
+
+
+def test_truncated_historical_trace_is_ignored() -> None:
+    payload = _map_detail_payload(b"\x03\x01", [(10, -20)])[:-2]
+    packet = parse_clean_record_detail(payload)
+
+    assert packet.trace is None
+
+
+def test_invalid_erase_section_is_ignored() -> None:
+    """An invalid erase header cannot become an anchor for later sections."""
+    tail = b"\x01\xffopaque-tail"
+    payload = bytearray(FIXTURE.read_bytes() + tail)
+    payload[:2] = b"\x03\x01"
+
+    packet = parse_clean_record_detail(bytes(payload))
+
+    assert packet.map.erase_zones == []
+    assert packet.map.carpet_mask is None
+    assert packet.trace is None
 
 
 def test_carpet_mask_ignored_when_uncompressed_len_mismatches() -> None:
@@ -473,3 +554,81 @@ def test_real_fixture_header_calibration_is_keepalive() -> None:
     """The synthetic fixture carries no header origin, so callers fall back to a fit."""
     cal = parse_map_packet(FIXTURE.read_bytes()).header_calibration
     assert cal is not None and cal.is_keepalive
+
+
+@pytest.mark.parametrize("payload", [b"", b"\x01", b"\x00\x01", b"\xff\x01", b"\x01\x02"])
+def test_unknown_map_markers_are_not_current_maps(payload: bytes) -> None:
+    assert Q10MapPacketKind.from_payload(payload) is None
+    with pytest.raises(RoborockException):
+        parse_map_packet(payload)
+
+
+def test_map_kind_unknown_fallback() -> None:
+    assert Q10MapPacketKind(255) is Q10MapPacketKind.unknown
+    assert Q10MapPacketKind.unknown.marker == b""
+
+
+@pytest.mark.parametrize(
+    "points, expected",
+    [
+        ([(0, 0), (1000, 1000), (1001, 1001), (1002, 1002)], [(1000, 1000), (1001, 1001), (1002, 1002)]),
+        ([(0, 0), (1, 1), (2, 2)], [(0, 0), (1, 1), (2, 2)]),
+        ([(0, 0), (1000, 1000)], [(0, 0), (1000, 1000)]),
+    ],
+)
+def test_clean_record_path_stray_point_handling(points: list[tuple[int, int]], expected: list[tuple[int, int]]) -> None:
+    detail = parse_clean_record_detail(_map_detail_payload(b"\x03\x01", points))
+    assert detail.trace is not None
+    assert [(point.x, point.y) for point in detail.trace.points] == expected
+    assert detail.map.grid
+
+
+@pytest.mark.parametrize("marker", [b"\x01\x01", b"\x02\x01", b"\x04\x01"])
+def test_clean_record_parser_rejects_other_packet_kinds(marker: bytes) -> None:
+    with pytest.raises(RoborockException, match="not a Q10 clean-record"):
+        parse_clean_record_detail(marker + FIXTURE.read_bytes()[2:])
+
+
+@pytest.mark.parametrize("marker", [b"\x01\x01", b"\x03\x01", b"\x04\x01"])
+def test_obstacle_tables_preserve_signed_coordinates(marker: bytes) -> None:
+    """Complete counted tables retain signed coordinates for every map kind."""
+    payload = _map_detail_payload(marker, [(10, -20)])
+    offset = len(FIXTURE.read_bytes()) + len(_carpet_tail(8, 6, bytes(48)))
+    tables = b"\x02" + struct.pack(">hhhh", 250, -300, -32768, 32767) + b"\x01" + struct.pack(">hh", -40, 50)
+    payload = payload[:offset] + tables + payload[offset + 2 :]
+    packet = parse_map_packet(payload)
+    assert packet.obstacles == [Q10Obstacle(250, -300), Q10Obstacle(-32768, 32767)]
+    assert packet.skip_cleaning_points == [Q10Point(-40, 50)]
+
+
+def test_nonempty_obstacle_tables_preserve_historical_trace_boundary() -> None:
+    """Historical points start after the complete obstacle and skip tables."""
+    payload = _map_detail_payload(b"\x03\x01", [(10, -20)])
+    offset = len(FIXTURE.read_bytes()) + len(_carpet_tail(8, 6, bytes(48)))
+    tables = b"\x01" + struct.pack(">hh", 250, -300) + b"\x01" + struct.pack(">hh", -40, 50)
+    detail = parse_clean_record_detail(payload[:offset] + tables + payload[offset + 2 :])
+    assert detail.map.obstacles == [Q10Obstacle(250, -300)]
+    assert detail.map.skip_cleaning_points == [Q10Point(-40, 50)]
+    assert detail.trace is not None
+    assert detail.trace.points == [Q10Point(10, -20)]
+
+
+@pytest.mark.parametrize("table", [b"", b"\x02\x00\x01\x00\x02", b"\x00", b"\x00\x02\x00\x01\x00\x02"])
+def test_truncated_obstacle_tables_are_ignored_atomically(table: bytes) -> None:
+    payload = FIXTURE.read_bytes() + _carpet_tail(8, 6, bytes(48)) + table
+    packet = parse_map_packet(payload)
+    assert packet.obstacles == []
+    assert packet.skip_cleaning_points == []
+    assert packet.carpet_mask == bytes(48)
+
+
+def test_maximum_counted_obstacle_table_is_bounded() -> None:
+    table = b"\xff" + struct.pack(">hh", -10, 20) * 255 + b"\x00future"
+    packet = parse_map_packet(FIXTURE.read_bytes() + _carpet_tail(8, 6, bytes(48)) + table)
+    assert packet.obstacles == [Q10Obstacle(-10, 20)] * 255
+    assert packet.skip_cleaning_points == []
+
+
+@pytest.mark.parametrize("label", ["Salle d’eau", "Owner's bedroom", "lower_case", "  Study  ", ""])
+def test_custom_room_name_preserved(label: str) -> None:
+    assert Q10Room(id=3, raw_name=label, pixel_value=12, pixel_count=9).name == label

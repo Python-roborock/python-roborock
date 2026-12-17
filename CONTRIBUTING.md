@@ -55,19 +55,35 @@ pre-commit run --all-files
 
 We use `pytest` for testing. Please ensure all tests pass and add new tests for your changes.
 
+Run the standard test suite without Docker:
+
 ```bash
-# Run tests
-pytest
+uv run pytest
 ```
+
+Real-broker MQTT tests are excluded by default. To run them, start EMQX at
+`127.0.0.1:1888` with Docker Compose and select the `mqtt_broker` marker:
+
+```bash
+docker compose up -d --wait
+uv run pytest -m mqtt_broker
+docker compose down
+```
+
+CI runs both suites in separate parallel jobs on Python 3.11 and 3.14, with an
+EMQX service container only in the MQTT job. Each test has a 30-second timeout;
+MQTT connection and message waits have shorter timeouts.
 
 ## Pull Requests
 
+0.  **Check for duplicates**. Check whether someone else has already opened a PR for the same fix or feature. If so, consider reviewing or building on their PR instead of opening a duplicate.
 1.  **Create a branch** for your changes.
 2.  **Make your changes**. Keep your changes focused and atomic.
 3.  **Commit your changes**.
     *   **Important**: We use [Conventional Commits](https://www.conventionalcommits.org/). Please format your commit messages accordingly (e.g., `feat: add new vacuum model`, `fix: handle connection timeout`). This is required for our automated release process.
     *   Allowed types: `chore`, `docs`, `feat`, `fix`, `refactor`.
 4.  **Push to your fork** and submit a **Pull Request**.
+5.  **Test 1–2 other PRs (if you have the bandwidth)**. We are receiving a large number of contributions. Testing other people's PRs against your real devices saves review time and iterations, which helps everyone's PRs, including yours, get reviewed faster.
 
 ## Adding New Devices or Features
 

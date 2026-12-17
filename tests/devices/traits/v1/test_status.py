@@ -1,8 +1,10 @@
 """Tests for the StatusTrait class."""
 
 import asyncio
+import warnings
+from collections.abc import Iterator
 from typing import cast
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
@@ -13,14 +15,21 @@ from roborock import (
     WaterModes,
     get_cleaning_mode_parameters,
     get_current_cleaning_mode,
+    get_water_slide_mode_name,
     resolve_cleaning_mode,
 )
-from roborock.data import SHORT_MODEL_TO_ENUM, RoborockProductNickname
+from roborock.data import SHORT_MODEL_TO_ENUM, HomeDataDevice, RoborockProductNickname
 from roborock.data.v1 import (
+    RoborockChargeStatus,
+    RoborockDockErrorCode,
+    RoborockDockState,
+    RoborockDockTypeCode,
+    RoborockErrorCode,
     RoborockStateCode,
 )
 from roborock.device_features import DeviceFeatures
 from roborock.devices.device import RoborockDevice
+from roborock.devices.traits.v1 import status as status_module
 from roborock.devices.traits.v1.device_features import DeviceFeaturesTrait
 from roborock.devices.traits.v1.status import StatusTrait
 from roborock.exceptions import RoborockException, RoborockParsingException, RoborockUnsupportedFeature
@@ -82,12 +91,183 @@ async def test_refresh_status_dict_response(status_trait: StatusTrait, mock_rpc_
     mock_rpc_channel.send_command.assert_called_once_with(RoborockCommand.GET_STATUS)
 
 
+@pytest.mark.parametrize("device_info", [HomeDataDevice.from_dict(mock_data.P30_PRO_DEVICE_DATA)])
+@pytest.mark.parametrize(
+    ("water_box_mode", "expected_name"),
+    [(210, "smart_water"), (230, "gentle")],
+)
+async def test_refresh_status_p30_pro(
+    device_info: HomeDataDevice,
+    discover_features_fixture: None,
+    status_trait: StatusTrait,
+    mock_rpc_channel: AsyncMock,
+    water_box_mode: int,
+    expected_name: str,
+) -> None:
+    """Test refreshing P30 Pro status with smart water or a manual slider value."""
+    mock_rpc_channel.send_command.return_value = [
+        {**STATUS, "fan_power": 103, "water_box_mode": water_box_mode, "mop_mode": 300, "dock_type": 49}
+    ]
+
+    await status_trait.refresh()
+
+    assert status_trait.fan_speed_name == "turbo"
+    assert status_trait.water_box_mode == water_box_mode
+    assert status_trait.water_mode_name == expected_name
+    assert status_trait.mop_route_name == "standard"
+    assert status_trait.current_cleaning_mode == CleaningMode.VAC_AND_MOP
+    assert status_trait.dock_type == RoborockDockTypeCode.type_49_dock
+    mock_rpc_channel.send_command.assert_awaited_once_with(RoborockCommand.GET_STATUS)
+
+
+@pytest.mark.parametrize(
+    "device_info",
+    [mock_data.DEVICE_PRODUCT_PAIRS["home_data_device_qrevo_2_pro.json"][0]],
+)
+@pytest.mark.parametrize(
+    ("fan_power", "water_box_mode", "mop_mode", "expected_water_mode", "expected_mop_route"),
+    [
+        (102, 235, 300, "medium", "standard"),
+        (104, 243, 303, "high", "deep_plus"),
+    ],
+)
+async def test_refresh_status_qrevo_2_pro(
+    device_info: HomeDataDevice,
+    discover_features_fixture: None,
+    status_trait: StatusTrait,
+    mock_rpc_channel: AsyncMock,
+    fan_power: int,
+    water_box_mode: int,
+    mop_mode: int,
+    expected_water_mode: str,
+    expected_mop_route: str,
+) -> None:
+    """Test captured Qrevo 2 Pro water levels and mop routes after discovery."""
+    mock_rpc_channel.send_command.return_value = [
+        {
+            **STATUS,
+            "fan_power": fan_power,
+            "water_box_mode": water_box_mode,
+            "mop_mode": mop_mode,
+            "dock_type": RoborockDockTypeCode.f1_dock,
+        }
+    ]
+
+    await status_trait.refresh()
+
+    assert status_trait.water_mode_name == expected_water_mode
+    assert status_trait.mop_route_name == expected_mop_route
+    mock_rpc_channel.send_command.assert_awaited_once_with(RoborockCommand.GET_STATUS)
+
+
 async def test_refresh_status_propagates_exception(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
     """Test that exceptions from RPC channel are propagated."""
     mock_rpc_channel.send_command.side_effect = RoborockException("Communication error")
 
     with pytest.raises(RoborockException, match="Communication error"):
         await status_trait.refresh()
+
+
+async def test_resolve_error_explicit_code(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Test resolving an explicitly given error code."""
+    mock_rpc_channel.send_command.side_effect = ["ok", STATUS]
+
+    await status_trait.resolve_error(38)
+
+    assert mock_rpc_channel.send_command.mock_calls == [
+        call(RoborockCommand.RESOLVE_ERROR, params={"error_code": 38}),
+        call(RoborockCommand.GET_STATUS),
+    ]
+    assert status_trait.dock_error_status == RoborockDockErrorCode.ok
+
+
+async def test_resolve_error_defaults_to_dock_error(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Test that the current dock error is resolved when no code is given."""
+    mock_rpc_channel.send_command.side_effect = [
+        {**STATUS, "dock_error_status": RoborockDockErrorCode.water_empty.value, "error_code": 38},
+        "ok",
+        STATUS,
+    ]
+    await status_trait.refresh()
+    assert status_trait.dock_error_status == RoborockDockErrorCode.water_empty
+
+    await status_trait.resolve_error()
+
+    assert mock_rpc_channel.send_command.mock_calls[1:] == [
+        call(RoborockCommand.RESOLVE_ERROR, params={"error_code": 38}),
+        call(RoborockCommand.GET_STATUS),
+    ]
+    assert status_trait.dock_error_status == RoborockDockErrorCode.ok
+
+
+async def test_resolve_error_defaults_to_robot_error(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Test that the robot error is resolved when there is no dock error."""
+    mock_rpc_channel.send_command.side_effect = [
+        {**STATUS, "error_code": RoborockErrorCode.clear_water_box_exception.value},
+        "ok",
+        STATUS,
+    ]
+    await status_trait.refresh()
+
+    await status_trait.resolve_error()
+
+    assert mock_rpc_channel.send_command.mock_calls[1:] == [
+        call(RoborockCommand.RESOLVE_ERROR, params={"error_code": RoborockErrorCode.clear_water_box_exception.value}),
+        call(RoborockCommand.GET_STATUS),
+    ]
+
+
+async def test_resolve_error_skips_unknown_dock_error(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Test that an unrecognized dock error falls through to the robot error."""
+    mock_rpc_channel.send_command.side_effect = [
+        {**STATUS, "dock_error_status": 9, "error_code": RoborockErrorCode.bumper_stuck.value},
+        "ok",
+        STATUS,
+    ]
+    await status_trait.refresh()
+
+    await status_trait.resolve_error()
+
+    assert mock_rpc_channel.send_command.mock_calls[1:] == [
+        call(RoborockCommand.RESOLVE_ERROR, params={"error_code": RoborockErrorCode.bumper_stuck.value}),
+        call(RoborockCommand.GET_STATUS),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dock_error_status", "error_code"),
+    [
+        (RoborockDockErrorCode.ok.value, RoborockErrorCode.none.value),
+        (9, RoborockErrorCode.none.value),
+        (RoborockDockErrorCode.ok.value, 57),
+    ],
+    ids=["no-error", "unknown-dock-error", "unknown-robot-error"],
+)
+async def test_resolve_error_no_known_error(
+    status_trait: StatusTrait,
+    mock_rpc_channel: AsyncMock,
+    dock_error_status: int,
+    error_code: int,
+) -> None:
+    """Test that nothing is sent when there is no known error to resolve."""
+    mock_rpc_channel.send_command.return_value = {
+        **STATUS,
+        "dock_error_status": dock_error_status,
+        "error_code": error_code,
+    }
+    await status_trait.refresh()
+
+    await status_trait.resolve_error()
+
+    mock_rpc_channel.send_command.assert_called_once_with(RoborockCommand.GET_STATUS)
+
+
+async def test_resolve_error_propagates_exception(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Test that exceptions from the RPC channel are propagated."""
+    mock_rpc_channel.send_command.side_effect = RoborockException("invalid params")
+
+    with pytest.raises(RoborockException, match="invalid params"):
+        await status_trait.resolve_error(38)
 
 
 async def test_refresh_status_invalid_format(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
@@ -106,6 +286,41 @@ def test_none_values(status_trait: StatusTrait) -> None:
     assert status_trait.fan_speed_name is None
     assert status_trait.water_mode_name is None
     assert status_trait.mop_route_name is None
+
+
+@pytest.mark.parametrize(
+    (
+        "is_supported_valley_electricity",
+        "charge_status",
+        "battery",
+        "expected_dock_state",
+        "expected_is_battery_charging",
+    ),
+    [
+        (False, RoborockChargeStatus.charge_waiting, 50, RoborockDockState.charging, True),
+        (False, None, 50, RoborockDockState.charging, True),
+        (True, RoborockChargeStatus.charge_waiting, 50, RoborockDockState.off_peak_waiting, False),
+        (True, RoborockChargeStatus.charging, 50, RoborockDockState.charging, True),
+        (True, RoborockChargeStatus.charging, 100, RoborockDockState.full, False),
+    ],
+)
+def test_feature_aware_dock_and_charging_state(
+    is_supported_valley_electricity: bool,
+    charge_status: RoborockChargeStatus | None,
+    battery: int,
+    expected_dock_state: RoborockDockState,
+    expected_is_battery_charging: bool,
+) -> None:
+    """Test dock and charging state against the V1 app's feature-gated logic."""
+    status_trait = _create_cleaning_mode_status_trait(is_supported_valley_electricity=is_supported_valley_electricity)
+    status_trait.state = RoborockStateCode.charging
+    status_trait.charge_status = charge_status
+    status_trait.battery = battery
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DeprecationWarning)
+        assert status_trait.dock_state == expected_dock_state
+        assert status_trait.is_battery_charging is expected_is_battery_charging
 
 
 def test_options(status_trait: StatusTrait) -> None:
@@ -297,7 +512,7 @@ def test_current_cleaning_mode_with_main_brush_lift() -> None:
         is_water_slide_mode_supported=True,
     )
     status_trait.fan_power = VacuumModes.OFF.code
-    status_trait.water_box_mode = WaterModes.PURE_WATER_FLOW_MIDDLE.code
+    status_trait.water_box_mode = 235
     status_trait.mop_mode = CleanRoutes.STANDARD.code
 
     assert status_trait.current_cleaning_mode == CleaningMode.MOP
@@ -414,7 +629,7 @@ def test_get_cleaning_mode_parameters_qrevo_edge_2() -> None:
     assert get_cleaning_mode_parameters(CleaningMode.MOP, status_trait._device_features_trait) == [
         {
             "fan_power": VacuumModes.OFF.code,
-            "water_box_mode": WaterModes.PURE_WATER_FLOW_MIDDLE.code,
+            "water_box_mode": 235,
             "mop_mode": CleanRoutes.STANDARD.code,
         }
     ]
@@ -463,17 +678,151 @@ def test_get_cleaning_mode_parameters_water_slide_device() -> None:
     assert get_cleaning_mode_parameters(CleaningMode.VAC_AND_MOP, status_trait._device_features_trait) == [
         {
             "fan_power": VacuumModes.BALANCED.code,
-            "water_box_mode": WaterModes.PURE_WATER_FLOW_MIDDLE.code,
+            "water_box_mode": 235,
             "mop_mode": CleanRoutes.STANDARD.code,
         }
     ]
     assert get_cleaning_mode_parameters(CleaningMode.MOP, status_trait._device_features_trait) == [
         {
             "fan_power": VacuumModes.OFF.code,
-            "water_box_mode": WaterModes.PURE_WATER_FLOW_MIDDLE.code,
+            "water_box_mode": 235,
             "mop_mode": CleanRoutes.STANDARD.code,
         }
     ]
+
+
+@pytest.mark.parametrize("water_box_mode", range(221, 251))
+@pytest.mark.parametrize(
+    ("fan_power", "expected_mode"),
+    [(102, CleaningMode.VAC_AND_MOP), (104, CleaningMode.VAC_AND_MOP), (105, CleaningMode.MOP)],
+)
+def test_current_cleaning_mode_water_slide_codes(
+    water_box_mode: int, fan_power: int, expected_mode: CleaningMode
+) -> None:
+    """Classify every raw slider position without changing the reported water code."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.fan_power = fan_power
+    status_trait.water_box_mode = water_box_mode
+    status_trait.mop_mode = 303
+
+    assert status_trait.current_cleaning_mode == expected_mode
+    assert status_trait.current_cleaning_mode_name == expected_mode.value
+    assert status_trait.water_box_mode == water_box_mode
+
+
+@pytest.mark.parametrize(
+    ("water_box_mode", "expected_mode"),
+    [
+        (200, CleaningMode.VACUUM),
+        (204, CleaningMode.CUSTOM),
+        (209, CleaningMode.SMART_MODE),
+        (220, None),
+        (251, None),
+        (999, None),
+        (None, None),
+    ],
+)
+def test_current_cleaning_mode_water_slide_legacy_codes(
+    water_box_mode: int | None, expected_mode: CleaningMode | None
+) -> None:
+    """Keep legacy and unknown status decoding on water-slide devices."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.fan_power = 102
+    status_trait.water_box_mode = water_box_mode
+    status_trait.mop_mode = 300
+
+    assert status_trait.current_cleaning_mode == expected_mode
+    assert status_trait.current_cleaning_mode_name == (expected_mode.value if expected_mode is not None else None)
+    assert status_trait.water_box_mode == water_box_mode
+
+
+@pytest.mark.parametrize("water_box_mode", [222, 223, 248])
+def test_current_cleaning_mode_without_water_slide_support(water_box_mode: int) -> None:
+    """Do not interpret slider positions without the water-slide capability."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=False)
+    status_trait.fan_power = 102
+    status_trait.water_box_mode = water_box_mode
+    status_trait.mop_mode = 300
+
+    assert status_trait.current_cleaning_mode is None
+    assert status_trait.current_cleaning_mode_name is None
+    assert status_trait.water_box_mode == water_box_mode
+
+
+@pytest.mark.parametrize("is_water_slide_mode_supported", [False, True])
+@pytest.mark.parametrize(
+    ("water_box_mode", "expected_mode"),
+    [
+        (200, CleaningMode.VACUUM),
+        (201, CleaningMode.VAC_AND_MOP),
+        (202, CleaningMode.VAC_AND_MOP),
+        (203, CleaningMode.VAC_AND_MOP),
+        (None, None),
+        (999, None),
+    ],
+)
+def test_current_cleaning_mode_water_code_fallback(
+    is_water_slide_mode_supported: bool, water_box_mode: int | None, expected_mode: CleaningMode | None
+) -> None:
+    """Preserve legacy water status codes and unknown-code fallback for both device types."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=is_water_slide_mode_supported)
+    status_trait.fan_power = 102
+    status_trait.water_box_mode = water_box_mode
+    status_trait.mop_mode = 300
+
+    assert status_trait.current_cleaning_mode == expected_mode
+
+
+@pytest.mark.parametrize(
+    ("code", "expected_mode", "display_name"),
+    [
+        (225, WaterModes.PURE_WATER_FLOW_SMALL, "low"),
+        (235, WaterModes.PURE_WATER_FLOW_MIDDLE, "medium"),
+        (245, WaterModes.PURE_WATER_SUPER_BEGIN, "high"),
+        (250, WaterModes.PURE_WATER_FLOW_END, "extreme"),
+    ],
+)
+def test_water_slide_modes_keep_their_own_codes(code: int, expected_mode: WaterModes, display_name: str) -> None:
+    """Water slide modes are distinct from the legacy modes that share their names."""
+    assert WaterModes.from_code_optional(code) is expected_mode
+    assert expected_mode.code == code
+    assert expected_mode.display_name == display_name
+
+
+@pytest.mark.parametrize("water_mode", [WaterModes.MEDIUM, WaterModes.PURE_WATER_FLOW_MIDDLE])
+def test_current_cleaning_mode_water_slide_accepts_enums(water_mode: WaterModes) -> None:
+    """Enum inputs remain valid even when they alias a legacy water mode."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    assert (
+        get_current_cleaning_mode(102, water_mode, 303, status_trait._device_features_trait) == CleaningMode.VAC_AND_MOP
+    )
+
+
+@pytest.mark.parametrize("is_clean_route_setting_supported", [False, True])
+@pytest.mark.parametrize(
+    ("cleaning_mode", "fan_power", "water_box_mode"),
+    [("vacuum", 102, 200), ("vac_and_mop", 102, 235), ("mop", 105, 235)],
+)
+async def test_set_cleaning_mode_water_slide_wire_payload(
+    mock_rpc_channel: AsyncMock,
+    is_clean_route_setting_supported: bool,
+    cleaning_mode: str,
+    fan_power: int,
+    water_box_mode: int,
+) -> None:
+    """Assert the public trait emits valid slide RPC integers, with optional mop route."""
+    status_trait = _create_cleaning_mode_status_trait(
+        is_water_slide_mode_supported=True,
+        is_clean_route_setting_supported=is_clean_route_setting_supported,
+    )
+    status_trait._rpc_channel = mock_rpc_channel  # type: ignore[assignment]
+
+    await status_trait.set_cleaning_mode(cleaning_mode)
+
+    expected = {"fan_power": fan_power, "water_box_mode": water_box_mode}
+    if is_clean_route_setting_supported:
+        expected["mop_mode"] = 300
+    mock_rpc_channel.send_command.assert_called_once_with(RoborockCommand.SET_CLEAN_MOTOR_MODE, params=[expected])
 
 
 def test_cleaning_mode_options_water_slide_device() -> None:
@@ -517,15 +866,17 @@ def test_water_slide_mode_mapping() -> None:
         200: "off",
         221: "slight",
         225: "low",
+        230: "gentle",
         235: "medium",
-        245: "moderate",
-        248: "high",
+        240: "moderate",
+        245: "high",
         250: "extreme",
     }
-    assert [mode.value for mode in status_trait.water_mode_options] == [
+    assert [mode.display_name for mode in status_trait.water_mode_options] == [
         "off",
         "slight",
         "low",
+        "gentle",
         "medium",
         "moderate",
         "high",
@@ -538,7 +889,40 @@ def test_water_slide_mode_mapping() -> None:
     assert status_trait.water_mode_name == "off"
 
 
-def test_update_from_dps(status_trait: StatusTrait) -> None:
+@pytest.mark.parametrize(
+    ("water_box_mode", "expected_name"),
+    [
+        (200, "off"),
+        (210, "smart_water"),
+        (221, "slight"),
+        (223, "slight"),
+        (224, "low"),
+        (227, "low"),
+        (228, "gentle"),
+        (232, "gentle"),
+        (233, "medium"),
+        (236, "medium"),
+        (237, "medium"),
+        (238, "moderate"),
+        (242, "moderate"),
+        (243, "high"),
+        (247, "high"),
+        (248, "extreme"),
+        (250, "extreme"),
+        (220, None),
+        (251, None),
+        (999, None),
+    ],
+)
+def test_water_slide_mode_name_covers_slider_positions(water_box_mode: int, expected_name: str | None) -> None:
+    """Every slider position resolves to the label of its range in the Roborock app."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = water_box_mode
+
+    assert status_trait.water_mode_name == expected_name
+
+
+async def test_update_from_dps(status_trait: StatusTrait) -> None:
     """Test updating status from data protocol push message."""
     assert status_trait.battery is None
     assert status_trait.state is None
@@ -556,6 +940,14 @@ def test_update_from_dps(status_trait: StatusTrait) -> None:
     assert status_trait.fan_power == 102
 
 
+def test_update_from_dps_applies_values_even_if_read_back_cannot_be_scheduled(status_trait: StatusTrait) -> None:
+    """Without a running event loop the read-back cannot be scheduled, but the push is still applied."""
+    with pytest.raises(RuntimeError):
+        status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 102})
+
+    assert status_trait.fan_power == 102
+
+
 def test_update_from_dps_partial(status_trait: StatusTrait) -> None:
     """Test that partial updates only modify the specified fields."""
     status_trait.battery = 100
@@ -569,6 +961,75 @@ def test_update_from_dps_partial(status_trait: StatusTrait) -> None:
 
     assert status_trait.battery == 90
     assert status_trait.state == RoborockStateCode.charging  # Unchanged
+
+
+@pytest.mark.parametrize("pushed", [201, 202, 203, 208, 251, 999])
+async def test_update_from_dps_water_slide_ignores_unresolvable_water_codes(pushed: int) -> None:
+    """Water codes the slider cannot name do not overwrite the slider value."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 235
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: pushed})
+
+    assert status_trait.water_box_mode == 235
+    assert status_trait.water_mode_name == get_water_slide_mode_name(235)
+    listener.assert_not_called()
+
+
+@pytest.mark.parametrize("pushed", [200, WaterModes.CUSTOMIZED.code, 209, 221, 225, 245, 250])
+async def test_update_from_dps_water_slide_keeps_other_water_codes(pushed: int) -> None:
+    """Slider codes pushed to a water-slide device are applied."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 235
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: pushed})
+
+    assert status_trait.water_box_mode == pushed
+
+
+async def test_update_from_dps_water_slide_applies_numeric_string_code() -> None:
+    """A stringified slider code is resolved like the integer."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 225
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: "235"})
+
+    assert status_trait.water_box_mode == 235
+
+
+@pytest.mark.parametrize("pushed", ["abc", "", True, 1.5, None, [235], {"code": 235}])
+async def test_update_from_dps_water_slide_ignores_non_integer_codes(pushed: object) -> None:
+    """Malformed water codes are dropped without raising and other fields still apply."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 235
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: pushed, RoborockDataProtocol.FAN_POWER: 101})
+
+    assert status_trait.water_box_mode == 235
+    assert status_trait.fan_power == 101
+
+
+async def test_update_from_dps_water_slide_still_applies_other_fields() -> None:
+    """Ignoring a legacy water level does not drop other fields in the same push."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 235
+
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101, RoborockDataProtocol.WATER_BOX_MODE: 202})
+
+    assert status_trait.fan_power == 101
+    assert status_trait.water_box_mode == 235
+
+
+@pytest.mark.parametrize("pushed", [201, 202, 203, 208])
+async def test_update_from_dps_without_water_slide_keeps_legacy_levels(pushed: int) -> None:
+    """Devices without the water slider use the legacy level codes."""
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=False)
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: pushed})
+
+    assert status_trait.water_box_mode == pushed
 
 
 def test_update_listener(status_trait: StatusTrait) -> None:
@@ -610,3 +1071,254 @@ def test_update_listener_ignores_unrelated(status_trait: StatusTrait) -> None:
 
     assert not event.is_set()
     unsubscribe()
+
+
+async def test_refresh_and_notify_notifies_when_values_changed(
+    status_trait: StatusTrait, mock_rpc_channel: AsyncMock
+) -> None:
+    """Listeners hear about water and mop route values that changed in the read-back."""
+    status_trait.water_box_mode = 202
+    status_trait.mop_mode = 300
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+    mock_rpc_channel.send_command.return_value = [{**STATUS, "water_box_mode": 203, "mop_mode": 301}]
+
+    await status_trait.refresh_and_notify()
+
+    assert status_trait.water_box_mode == 203
+    assert status_trait.mop_mode == 301
+    listener.assert_called_once_with()
+
+
+async def test_refresh_and_notify_silent_when_nothing_changed(
+    status_trait: StatusTrait, mock_rpc_channel: AsyncMock
+) -> None:
+    """Listeners are not called when the read-back matches the current state."""
+    mock_rpc_channel.send_command.return_value = [STATUS]
+    await status_trait.refresh()
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    await status_trait.refresh_and_notify()
+
+    listener.assert_not_called()
+
+
+async def test_refresh_and_notify_propagates_exception(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
+    """Errors from the read-back reach the caller and do not notify."""
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+    mock_rpc_channel.send_command.side_effect = RoborockException("boom")
+
+    with pytest.raises(RoborockException):
+        await status_trait.refresh_and_notify()
+
+    listener.assert_not_called()
+
+
+READ_BACK_DELAY = 0.01
+# Long enough for a read-back that should not happen to have run.
+READ_BACK_SETTLE = READ_BACK_DELAY * 8
+READ_BACK_TIMEOUT = 1
+
+
+@pytest.fixture(autouse=True)
+def close_scheduled_read_backs(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Close every trait that scheduled a read-back so no task is left pending after a test."""
+    scheduled: list[StatusTrait] = []
+    schedule = StatusTrait._schedule_status_refresh
+
+    def recording_schedule(self: StatusTrait) -> None:
+        scheduled.append(self)
+        schedule(self)
+
+    monkeypatch.setattr(StatusTrait, "_schedule_status_refresh", recording_schedule)
+    yield
+    for trait in scheduled:
+        trait.close()
+
+
+@pytest.fixture(name="read_back")
+def read_back_fixture(status_trait: StatusTrait, monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Shorten the read-back delay, mock the read-back and return an event set each time it runs."""
+    monkeypatch.setattr(status_module, "_STATUS_REFRESH_DELAY", READ_BACK_DELAY)
+    ran = asyncio.Event()
+
+    async def refresh() -> None:
+        ran.set()
+
+    status_trait.refresh_and_notify = AsyncMock(side_effect=refresh)  # type: ignore[method-assign]
+    return ran
+
+
+async def test_fan_and_water_push_reads_status_back(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """A fan power and water mode push triggers one status read-back."""
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101, RoborockDataProtocol.WATER_BOX_MODE: 202})
+    status_trait.refresh_and_notify.assert_not_awaited()  # type: ignore[attr-defined]
+
+    await asyncio.wait_for(read_back.wait(), timeout=READ_BACK_TIMEOUT)
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def test_repeated_pushes_are_debounced(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """Several pushes before the delay elapses cause a single read-back."""
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: 202})
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 102})
+
+    await asyncio.wait_for(read_back.wait(), timeout=READ_BACK_TIMEOUT)
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def test_unrelated_push_does_not_read_back(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """Pushes without fan power or water mode do not refresh status."""
+    status_trait.update_from_dps({RoborockDataProtocol.BATTERY: 80})
+
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+async def test_read_back_failure_is_contained(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """A failing read-back does not raise and later pushes still read back."""
+    ran = asyncio.Event()
+
+    async def failing_refresh() -> None:
+        ran.set()
+        raise RoborockException("boom")
+
+    status_trait.refresh_and_notify.side_effect = failing_refresh  # type: ignore[attr-defined]
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    await asyncio.wait_for(ran.wait(), timeout=READ_BACK_TIMEOUT)
+
+    ran.clear()
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 102})
+    await asyncio.wait_for(ran.wait(), timeout=READ_BACK_TIMEOUT)
+    assert status_trait.refresh_and_notify.await_count == 2  # type: ignore[attr-defined]
+
+
+async def test_close_cancels_pending_read_back(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """Closing while a read-back is pending prevents it from running."""
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    status_trait.close()
+
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+async def test_properties_api_close_cancels_pending_read_back(
+    device: RoborockDevice, status_trait: StatusTrait, read_back: asyncio.Event
+) -> None:
+    """Closing the properties API stops a read-back that a push scheduled."""
+    assert device.v1_properties
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    device.v1_properties.close()
+
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_not_awaited()  # type: ignore[attr-defined]
+
+
+async def test_close_cancels_in_flight_read_back(status_trait: StatusTrait, read_back: asyncio.Event) -> None:
+    """Closing while a read-back is running cancels it."""
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def hanging_refresh() -> None:
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
+
+    status_trait.refresh_and_notify.side_effect = hanging_refresh  # type: ignore[attr-defined]
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    await asyncio.wait_for(started.wait(), timeout=READ_BACK_TIMEOUT)
+
+    status_trait.close()
+    await asyncio.wait_for(cancelled.wait(), timeout=READ_BACK_TIMEOUT)
+    status_trait.refresh_and_notify.assert_awaited_once()  # type: ignore[attr-defined]
+
+
+async def test_push_during_read_back_schedules_another_after_it(
+    status_trait: StatusTrait, read_back: asyncio.Event
+) -> None:
+    """A push arriving while a read-back runs is followed by another one, never concurrently."""
+    started = asyncio.Event()
+    release = asyncio.Event()
+    second_ran = asyncio.Event()
+    calls = 0
+    running = 0
+    max_running = 0
+
+    async def slow_refresh() -> None:
+        nonlocal calls, running, max_running
+        calls += 1
+        call = calls
+        running += 1
+        max_running = max(max_running, running)
+        try:
+            if call == 1:
+                started.set()
+                await release.wait()
+            # Each response is applied when its call finishes.
+            status_trait.mop_mode = call
+        finally:
+            running -= 1
+        if call == 2:
+            second_ran.set()
+
+    status_trait.refresh_and_notify.side_effect = slow_refresh  # type: ignore[attr-defined]
+    status_trait.update_from_dps({RoborockDataProtocol.FAN_POWER: 101})
+    await asyncio.wait_for(started.wait(), timeout=READ_BACK_TIMEOUT)
+
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: 202})
+    # Give a (wrongly) concurrent second read-back the chance to start.
+    await asyncio.sleep(READ_BACK_SETTLE)
+    assert calls == 1
+    release.set()
+
+    await asyncio.wait_for(second_ran.wait(), timeout=READ_BACK_TIMEOUT)
+    assert calls == 2
+    assert max_running == 1
+    assert status_trait.mop_mode == 2
+
+
+async def test_malformed_water_code_still_applies_other_fields_and_reads_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed water code on a slide device does not stop the other fields or the read-back."""
+    monkeypatch.setattr(status_module, "_STATUS_REFRESH_DELAY", READ_BACK_DELAY)
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    ran = asyncio.Event()
+
+    async def refresh() -> None:
+        ran.set()
+
+    status_trait.refresh_and_notify = AsyncMock(side_effect=refresh)  # type: ignore[method-assign]
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: "abc", RoborockDataProtocol.FAN_POWER: 101})
+
+    assert status_trait.fan_power == 101
+    await asyncio.wait_for(ran.wait(), timeout=READ_BACK_TIMEOUT)
+    status_trait.close()
+
+
+async def test_read_back_notifies_status_listeners(status_trait: StatusTrait, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Status listeners hear about values changed by the read-back."""
+    monkeypatch.setattr(status_module, "_STATUS_REFRESH_DELAY", READ_BACK_DELAY)
+    changed = asyncio.Event()
+    listener = Mock(side_effect=lambda: changed.set())
+    status_trait.add_update_listener(listener)
+
+    async def refresh() -> None:
+        status_trait.mop_mode = 301
+
+    status_trait.refresh = AsyncMock(side_effect=refresh)  # type: ignore[method-assign]
+    status_trait.update_from_dps({RoborockDataProtocol.WATER_BOX_MODE: 202})
+    # The push itself notifies once; the read-back's change is the second call.
+    changed.clear()
+
+    await asyncio.wait_for(changed.wait(), timeout=READ_BACK_TIMEOUT)
+    assert status_trait.mop_mode == 301
+    assert listener.call_count == 2

@@ -1,7 +1,7 @@
 """Compose a Q10 (B01/ss07) map into a single rendered result.
 
-The :class:`~roborock.map.b01_q10_map_parser.B01Q10MapParser` turns wire bytes
-into a :class:`~roborock.map.b01_q10_map_parser.Q10MapPacket`; this module
+The :func:`~roborock.map.b01_q10_map_parser.parse_map_packet` function turns wire
+bytes into a :class:`~roborock.map.b01_q10_map_parser.Q10MapPacket`; this module
 combines that map-protocol packet with the latest trace-protocol packet and DPS
 overlay snapshot. Calibration, path and position are derived from those source
 objects rather than managed independently by callers.
@@ -17,29 +17,39 @@ import io
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 
+from PIL import Image
+from vacuum_map_parser_base.config.color import ColorsPalette, SupportedColor
 from vacuum_map_parser_base.config.drawable import Drawable
+from vacuum_map_parser_base.config.image_config import ImageConfig
 from vacuum_map_parser_base.config.size import Size, Sizes
-from vacuum_map_parser_base.map_data import Area, MapData, Path, Point, Wall
+from vacuum_map_parser_base.map_data import Area, ImageData, MapData, Obstacle, ObstacleDetails, Path, Point, Wall
 
 from roborock.exceptions import RoborockException
 
 from .b01_grid_layers import (
+    LAYER_FLOOR,
     GridCalibration,
     GridLayers,
     solve_calibration,
-    solve_calibration_with_origin,
 )
 from .b01_q10_map_parser import (
-    B01Q10MapParser,
-    B01Q10MapParserConfig,
+    Q10_BACKGROUND_VALUE,
+    Q10_UNSEGMENTED_FLOOR_VALUE,
+    Q10_WALL_THRESHOLD,
     Q10EraseZone,
+    Q10HistoricalTracePacket,
     Q10MapPacket,
+    Q10Point,
+    Q10Room,
     Q10TracePacket,
+    classify_q10_cell,
     erased_packet,
 )
 from .b01_q10_overlays import ZONE_TYPE_NO_GO, ZONE_TYPE_NO_MOP, Q10Zone
-from .map_parser import DEFAULT_DRAWABLES, MapParserConfig, _create_image_generator
+from .map_parser import MapParserConfig, _create_image_generator
+from .room_colors import adjacency_aware_room_colors
 
 # Path-units-per-pixel candidates for calibration. A dense ss07 path lands a
 # best fit of 20.0 around the header origin -- ground-truthed June 2026 on the
@@ -55,23 +65,20 @@ _Q10_RESOLUTIONS = [step * 0.5 for step in range(24, 53)]  # 12.0 .. 26.0
 # erase/restriction vectors use 5 mm units: one header unit therefore equals
 # two vector units. Trace points use a separate 2.5 mm coordinate scale.
 _Q10_VECTOR_UNITS_PER_HEADER_RESOLUTION_UNIT = 2.0
+# One centimetre header unit spans four 2.5 mm trace units.
+_Q10_TRACE_UNITS_PER_HEADER_RESOLUTION_UNIT = 4.0
 # A path needs enough shape to constrain a full (origin + resolution) fit; a few
 # points cannot.
 _MIN_CALIBRATION_POINTS = 20
-# When the grid-frame header supplies the origin, only the resolution is fit, so
-# a much shorter path suffices to confirm it (early in a clean, not just a dense
-# one). See :func:`solve_calibration_with_origin`.
-_MIN_HEADER_CALIBRATION_POINTS = 4
-
 _Q10_DRAWABLE_TYPES = {
     Drawable.CHARGER,
     Drawable.NO_GO_AREAS,
     Drawable.NO_MOPPING_AREAS,
+    Drawable.OBSTACLES,
     Drawable.PATH,
     Drawable.VACUUM_POSITION,
     Drawable.VIRTUAL_WALLS,
 }
-_Q10_DRAWABLES = [drawable for drawable in DEFAULT_DRAWABLES if drawable in _Q10_DRAWABLE_TYPES]
 
 
 @dataclass(frozen=True)
@@ -84,10 +91,10 @@ class Q10MapOverlays:
 
 def render_q10_map(
     packet: Q10MapPacket,
-    trace: Q10TracePacket | None,
+    trace: Q10TracePacket | Q10HistoricalTracePacket | None,
     overlays: Q10MapOverlays,
     *,
-    config: B01Q10MapParserConfig,
+    config: MapParserConfig,
     robot_at_dock: bool = False,
 ) -> bytes:
     """Compose the latest map, trace and DPS inputs into one PNG image.
@@ -97,7 +104,6 @@ def render_q10_map(
     available trace and DPS overlays are projected and drawn in pixel space.
     Raises :class:`RoborockException` if map rendering fails.
     """
-    parser = B01Q10MapParser(config)
     trace_calibration = solve_q10_calibration(packet, trace)
     vector_calibration = _vector_calibration(packet, trace_calibration)
 
@@ -109,58 +115,164 @@ def render_q10_map(
             # areas disappear (as the app shows).
             render_packet = erased_packet(packet, cells)
 
-    parsed = parser.parsed_from_packet(render_packet)
-    if parsed.image_content is None or parsed.map_data is None:
+    map_data = _map_data_from_packet(render_packet, config=config)
+    if map_data.image is None:
         raise RoborockException("Failed to render Q10 map image")
-    map_data = parsed.map_data
 
-    has_drawables = False
-    if trace_calibration is not None and trace is not None:
-        charger_heading = packet.header_calibration.charger_phi if packet.header_calibration is not None else None
-        _place_trace(map_data, trace_calibration, trace, charger_heading=charger_heading)
-        has_drawables = True
-    has_drawables = _place_charger_from_header(map_data, packet) or has_drawables
-    if robot_at_dock:
-        has_drawables = _place_docked_robot(map_data) or has_drawables
-    if vector_calibration is not None:
-        _place_overlays(map_data, vector_calibration, overlays)
-        has_drawables = has_drawables or bool(map_data.no_go_areas or map_data.no_mopping_areas or map_data.walls)
-    if has_drawables:
-        return _draw_map_content(map_data, config=config)
+    drawables = [drawable for drawable in config.drawables if drawable in _Q10_DRAWABLE_TYPES]
+    if drawables:
+        has_drawables = _place_obstacles(map_data, packet)
+        if trace_calibration is not None and trace is not None:
+            charger_heading = packet.header_calibration.charger_phi if packet.header_calibration is not None else None
+            _place_trace(map_data, trace_calibration, trace, charger_heading=charger_heading)
+            has_drawables = True
+        has_drawables = _place_charger_from_header(map_data, packet) or has_drawables
+        if robot_at_dock:
+            has_drawables = _place_docked_robot(map_data) or has_drawables
+        if vector_calibration is not None:
+            _place_overlays(map_data, vector_calibration, overlays)
+            has_drawables = has_drawables or bool(map_data.no_go_areas or map_data.no_mopping_areas or map_data.walls)
+        if has_drawables:
+            return _draw_map_content(map_data, config=config, drawables=drawables)
 
-    return parsed.image_content
+    buffer = io.BytesIO()
+    map_data.image.data.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _place_obstacles(map_data: MapData, packet: Q10MapPacket) -> bool:
+    """Project map-package obstacles with their own header-anchored scale."""
+    header = packet.header_calibration
+    if header is None or (origin := header.origin_pixels()) is None or not packet.obstacles:
+        return False
+    calibration = GridCalibration(resolution=50.0, origin_x=origin[0], origin_y=origin[1], y_sign=1)
+    map_data.obstacles = [
+        Obstacle(*calibration.world_to_pixel(obstacle.x, obstacle.y), ObstacleDetails())
+        for obstacle in packet.obstacles
+    ]
+    return True
 
 
 def solve_q10_calibration(
     packet: Q10MapPacket,
-    trace: Q10TracePacket | None,
+    trace: Q10TracePacket | Q10HistoricalTracePacket | None,
 ) -> GridCalibration | None:
     """Derive world-to-pixel calibration from a map and its current trace.
 
-    When the map packet's grid-frame header carries a calibration origin (ss07),
-    only the resolution is fit -- around that fixed origin -- so a short path
-    suffices and the origin is exact rather than recovered by a slide. Otherwise
-    the full origin + resolution fit is used, which needs a reasonably dense
-    cleaning path. Returns ``None`` if the path is too short/featureless to fit.
+    When the map packet carries usable ss07 header metadata, its fixed origin
+    and resolution are authoritative and work from the first live pose. Older
+    or incomplete packets fall back to a full origin/resolution fit, which needs
+    a reasonably dense cleaning path. Returns ``None`` when neither is usable.
     """
-    if trace is None:
+    if trace is None or not trace.points:
         return None
+    if calibration := _trace_calibration_from_header_metadata(packet, trace.points):
+        return calibration
     points: list[tuple[float, float]] = [(point.x, point.y) for point in trace.points]
-    return _calibration_from_header(packet, points) or _calibration_from_fit(packet.layers, points)
+    return _calibration_from_fit(packet.layers, points)
 
 
-def _calibration_from_header(
+def _trace_calibration_from_header_metadata(
     packet: Q10MapPacket,
-    points: list[tuple[float, float]],
+    points: Sequence[Q10Point],
 ) -> GridCalibration | None:
-    """Calibrate around the header-supplied origin (resolution fit to a path)."""
-    header_calibration = packet.header_calibration
-    if header_calibration is None or len(points) < _MIN_HEADER_CALIBRATION_POINTS:
+    """Build the live-trace transform directly from validated header metadata."""
+    header = packet.header_calibration
+    if header is None or header.resolution <= 0 or (origin := header.origin_pixels()) is None:
         return None
-    origin = header_calibration.origin_pixels()
-    if origin is None:  # keepalive frame -- no usable origin
+    resolution = header.resolution * _Q10_TRACE_UNITS_PER_HEADER_RESOLUTION_UNIT
+    if not min(_Q10_RESOLUTIONS) <= resolution <= max(_Q10_RESOLUTIONS):
         return None
-    return solve_calibration_with_origin(packet.layers, points, origin, resolutions=_Q10_RESOLUTIONS)
+    calibration = GridCalibration(
+        resolution=resolution,
+        origin_x=origin[0],
+        origin_y=origin[1],
+        y_sign=1,
+    )
+    return calibration if _trace_projects_onto_floor(packet, points, calibration) else None
+
+
+def _trace_projects_onto_floor(
+    packet: Q10MapPacket,
+    points: Sequence[Q10Point],
+    calibration: GridCalibration,
+) -> bool:
+    """Validate header calibration against a bounded sample of trace points."""
+    if not points:
+        return False
+    stride = max(1, len(points) // 256)
+    sample = points[::stride]
+    on_floor = 0
+    for point in sample:
+        pixel_x, pixel_y = calibration.world_to_pixel(point.x, point.y)
+        column, row = math.floor(pixel_x), math.floor(pixel_y)
+        if not (0 <= column < packet.width and 0 <= row < packet.height):
+            continue
+        if classify_q10_cell(packet.grid[row * packet.width + column]) == LAYER_FLOOR:
+            on_floor += 1
+    return on_floor >= len(sample) * 0.5
+
+
+def _room_at_position(
+    packet: Q10MapPacket,
+    position: Q10Point,
+    calibration: GridCalibration,
+    *,
+    search_radius: int = 2,
+) -> Q10Room | None:
+    """Resolve a live position to a segmented room in the occupancy grid.
+
+    The exact cell wins. A robot centre can briefly land on a wall or doorway
+    pixel, so a small expanding neighbourhood is used only when the exact cell
+    is not segmented. Ambiguous ties stay unknown rather than naming the wrong
+    room.
+    """
+    pixel_x, pixel_y = calibration.world_to_pixel(position.x, position.y)
+    column, row = math.floor(pixel_x), math.floor(pixel_y)
+    if not (0 <= column < packet.width and 0 <= row < packet.height):
+        return None
+
+    rooms_by_value = {room.pixel_value: room for room in packet.rooms}
+
+    def room_at(column: int, row: int) -> Q10Room | None:
+        if not (0 <= column < packet.width and 0 <= row < packet.height):
+            return None
+        return rooms_by_value.get(packet.grid[row * packet.width + column])
+
+    if room := room_at(column, row):
+        return room
+
+    for radius in range(1, max(0, search_radius) + 1):
+        room_ids = {
+            candidate.id
+            for nearby_row in range(row - radius, row + radius + 1)
+            for nearby_column in range(column - radius, column + radius + 1)
+            if (candidate := room_at(nearby_column, nearby_row)) is not None
+        }
+        if not room_ids:
+            continue
+        if len(room_ids) != 1:
+            return None
+        room_id = room_ids.pop()
+        return next((room for room in packet.rooms if room.id == room_id), None)
+    return None
+
+
+def resolve_q10_current_room(packet: Q10MapPacket, trace: Q10TracePacket | None) -> Q10Room | None:
+    """Infer the robot's current room from its latest live pose and map grid.
+
+    No authoritative active-segment field has been identified or observed on
+    ss07 firmware. The live trace's final point is the robot pose, and the full
+    map labels every segmented floor cell. Header metadata supplies the fixed
+    transform from trace coordinates to that grid; older/incomplete packets
+    fall back to the path-fit calibration used by rendering.
+    """
+    if trace is None or (position := trace.robot_position) is None:
+        return None
+    calibration = solve_q10_calibration(packet, trace)
+    if calibration is None:
+        return None
+    return _room_at_position(packet, position, calibration)
 
 
 def _calibration_from_header_metadata(
@@ -232,7 +344,7 @@ def _erased_cells(
 def _place_trace(
     map_data: MapData,
     calibration: GridCalibration,
-    trace: Q10TracePacket,
+    trace: Q10TracePacket | Q10HistoricalTracePacket,
     *,
     charger_heading: int | None = None,
 ) -> None:
@@ -321,16 +433,101 @@ def _place_overlays(
 def _draw_map_content(
     map_data: MapData,
     *,
-    config: B01Q10MapParserConfig,
+    config: MapParserConfig,
+    drawables: list[Drawable],
 ) -> bytes:
     """Draw Q10 content with the shared V1 image generator."""
     if map_data.image is None:
         raise RoborockException("Failed to render Q10 map image")
-    generator = _create_image_generator(
-        MapParserConfig(map_scale=config.map_scale),
-        drawables=_Q10_DRAWABLES,
-    )
+    generator = _create_image_generator(config, drawables=drawables)
     generator.draw_map(map_data)
     buffer = io.BytesIO()
     map_data.image.data.save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def _map_data_from_packet(
+    packet: Q10MapPacket,
+    *,
+    config: MapParserConfig,
+) -> MapData:
+    """Build MapData with a rendered base image, without PNG serialization."""
+    image = _render_base_grid(packet, config=config)
+
+    map_data = MapData()
+    map_data.image = ImageData(
+        size=packet.width * packet.height,
+        top=0,
+        left=0,
+        height=packet.height,
+        width=packet.width,
+        image_config=ImageConfig(scale=config.map_scale),
+        data=image,
+        # ImageDimensions uses V1's bottom-up map convention before
+        # projecting into the top-down PNG. Q10 points are already
+        # top-down grid pixels, so this adapter cancels that standard flip
+        # and lets Q10 use the shared V1 ImageGenerator without moving
+        # overlays vertically.
+        img_transformation=lambda p: Point(p.x, packet.height - p.y - 1, p.a),
+    )
+    return map_data
+
+
+def _render_base_grid(packet: Q10MapPacket, *, config: MapParserConfig) -> Image.Image:
+    """Render the Q10 grid with the V1 map palette."""
+    palette = _build_palette(
+        packet.grid,
+        packet.width,
+        show_walls=config.show_walls,
+        show_rooms=config.show_rooms,
+    )
+    p_img = Image.frombytes("P", (packet.width, packet.height), packet.grid)
+    p_img.putpalette(palette, rawmode="RGBA")
+    img = p_img.convert("RGBA")
+    # The ss07 grid is stored top-down (row 0 = top of the home), so it is
+    # rendered as-is -- unlike the V1/Q7 convention, no vertical flip.
+    if config.map_scale > 1:
+        img = img.resize(
+            (packet.width * config.map_scale, packet.height * config.map_scale),
+            resample=Image.Resampling.NEAREST,
+        )
+    return img
+
+
+def _opaque(color: tuple[int, ...]) -> tuple[int, int, int, int]:
+    """Return a palette color as RGBA."""
+    return (color[0], color[1], color[2], color[3] if len(color) == 4 else 255)
+
+
+@lru_cache(maxsize=16)
+def _build_palette(
+    grid: bytes,
+    width: int,
+    *,
+    show_walls: bool = True,
+    show_rooms: bool = True,
+) -> bytes:
+    """Map Q10 cells onto the same colors used by the V1 map renderer."""
+
+    def room_id(value: int) -> int | None:
+        return max(1, value // 4) if 0 < value < Q10_WALL_THRESHOLD else None
+
+    colors = ColorsPalette()
+    outside = (0, 0, 0, 0)
+    palette = [outside] * 256
+    if show_rooms:
+        room_colors = adjacency_aware_room_colors(
+            grid,
+            width,
+            colors,
+            room_id,
+        )
+        for value in {value for value in grid if 0 < value < Q10_WALL_THRESHOLD}:
+            palette[value] = _opaque(room_colors[max(1, value // 4)])
+        palette[Q10_UNSEGMENTED_FLOOR_VALUE] = _opaque(colors.get_color(SupportedColor.MAP_INSIDE))
+    if show_walls:
+        wall = _opaque(colors.get_color(SupportedColor.GREY_WALL))
+        for value in range(Q10_WALL_THRESHOLD, 256):
+            if value not in (Q10_UNSEGMENTED_FLOOR_VALUE, Q10_BACKGROUND_VALUE):
+                palette[value] = wall
+    return bytes(channel for color in palette for channel in color)

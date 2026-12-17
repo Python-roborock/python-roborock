@@ -2,6 +2,1010 @@
 
 <!-- version list -->
 
+## v7.41.0 (2026-12-13)
+
+### Features
+
+- Decode the cloud's online notice
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+- Track whether devices are online
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+
+## v7.40.1 (2026-12-12)
+
+### Bug Fixes
+
+- Keep refreshing network info until a refresh succeeds
+  ([#1106](https://github.com/Python-roborock/python-roborock/pull/1106),
+  [`890597d`](https://github.com/Python-roborock/python-roborock/commit/890597deae9d6244364e93fd687669c7a9968389))
+
+### Chores
+
+- Refine PR labeler config and pin action by SHA
+  ([#1101](https://github.com/Python-roborock/python-roborock/pull/1101),
+  [`674ae59`](https://github.com/Python-roborock/python-roborock/commit/674ae59f0957de4537cd8b36cbc6cbab9d3ea629))
+
+
+## v7.40.0 (2026-12-07)
+
+### Features
+
+- Add missing RoborockStateCode values for G20S Ultra and G30 Space
+  ([#1096](https://github.com/Python-roborock/python-roborock/pull/1096),
+  [`4888a92`](https://github.com/Python-roborock/python-roborock/commit/4888a925c2afcfe2d807b36a5572a9e37cc5aade))
+
+
+## v7.39.1 (2026-12-07)
+
+### Bug Fixes
+
+- **v1**: Gate obstacle photos on camera hardware
+  ([#1030](https://github.com/Python-roborock/python-roborock/pull/1030),
+  [`94884a3`](https://github.com/Python-roborock/python-roborock/commit/94884a37b9133ea9109f2db3ba8b04b5c17298da))
+
+
+## v7.39.0 (2026-12-07)
+
+### Bug Fixes
+
+- Decode V1 in_cleaning codes for map building and room + zone cleans
+  ([#1097](https://github.com/Python-roborock/python-roborock/pull/1097),
+  [`aeb96b7`](https://github.com/Python-roborock/python-roborock/commit/aeb96b753d503d9261ac18adf4a586e457d0ff67))
+
+### Features
+
+- Add Q7 carpet settings and map names
+  ([#1040](https://github.com/Python-roborock/python-roborock/pull/1040),
+  [`7b11cc2`](https://github.com/Python-roborock/python-roborock/commit/7b11cc20bf405996d98161244ec2f08ad2c1d0e0))
+
+- **v1**: Expose DND action flags from get_dnd_timer
+  ([#1087](https://github.com/Python-roborock/python-roborock/pull/1087),
+  [`e931039`](https://github.com/Python-roborock/python-roborock/commit/e9310399690745e4787b4c7ca9c79570582ade87))
+
+
+## v7.38.0 (2026-11-29)
+
+### Bug Fixes
+
+- **cli**: Default omitted Q7 command params to {} and drop rooms pointer from q7-clean-segments
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+### Documentation
+
+- **cli**: Reword Q7 resume comment to note the app's unconfirmed puaseFalse value
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+### Features
+
+- **q7**: Add CLI vacuum commands for B01 Q7 devices
+  ([#1075](https://github.com/Python-roborock/python-roborock/pull/1075),
+  [`829251d`](https://github.com/Python-roborock/python-roborock/commit/829251dbc94f15323aba3fbc767305f649e89984))
+
+
+## v7.37.0 (2026-11-26)
+
+### Bug Fixes
+
+- Correct smart water and map segment rules, drop photo upload flag
+  ([#1054](https://github.com/Python-roborock/python-roborock/pull/1054),
+  [`1fe37e4`](https://github.com/Python-roborock/python-roborock/commit/1fe37e4896502588514f54c0d87db46af928e286))
+
+- **mower**: Complete FSM state mappings and continuation parsing
+  ([#1022](https://github.com/Python-roborock/python-roborock/pull/1022),
+  [`5c13379`](https://github.com/Python-roborock/python-roborock/commit/5c13379a7068cbf29ae602da39b4109f466a38be))
+
+### Features
+
+- Add V1 feature flag bits from the Roborock app
+  ([#1054](https://github.com/Python-roborock/python-roborock/pull/1054),
+  [`1fe37e4`](https://github.com/Python-roborock/python-roborock/commit/1fe37e4896502588514f54c0d87db46af928e286))
+
+- Add V1 feature flag bits needed to gate dock and cleaning options
+  ([#1054](https://github.com/Python-roborock/python-roborock/pull/1054),
+  [`1fe37e4`](https://github.com/Python-roborock/python-roborock/commit/1fe37e4896502588514f54c0d87db46af928e286))
+
+- **mower**: Add structured command and reply models
+  ([#1022](https://github.com/Python-roborock/python-roborock/pull/1022),
+  [`5c13379`](https://github.com/Python-roborock/python-roborock/commit/5c13379a7068cbf29ae602da39b4109f466a38be))
+
+
+## v7.36.1 (2026-11-26)
+
+### Bug Fixes
+
+- **dyad**: Correct data point mappings and decode new data points
+  ([#1021](https://github.com/Python-roborock/python-roborock/pull/1021),
+  [`23f4cef`](https://github.com/Python-roborock/python-roborock/commit/23f4cef3e0979c4acf094cea650e2d89df10ce37))
+
+
+## v7.36.0 (2026-11-26)
+
+### Chores
+
+- **test**: Remove redundant mock test for skip current cleaning area
+  ([#1061](https://github.com/Python-roborock/python-roborock/pull/1061),
+  [`c893483`](https://github.com/Python-roborock/python-roborock/commit/c893483d79772348e66956b635ef5b6f3b897db8))
+
+### Features
+
+- Add APP_SKIP_CURRENT_CLEANING_AREA command
+  ([#1061](https://github.com/Python-roborock/python-roborock/pull/1061),
+  [`c893483`](https://github.com/Python-roborock/python-roborock/commit/c893483d79772348e66956b635ef5b6f3b897db8))
+
+
+## v7.35.0 (2026-11-25)
+
+### Features
+
+- Add V1 dock dust collection mode, auto-empty frequency and start/stop
+  ([#1036](https://github.com/Python-roborock/python-roborock/pull/1036),
+  [`9f9a65e`](https://github.com/Python-roborock/python-roborock/commit/9f9a65ed015f5665fe76fed4a2dea43395e93f16))
+
+- Add V1 dock dust collection trait
+  ([#1036](https://github.com/Python-roborock/python-roborock/pull/1036),
+  [`9f9a65e`](https://github.com/Python-roborock/python-roborock/commit/9f9a65ed015f5665fe76fed4a2dea43395e93f16))
+
+- Add V1 dust collection mode setter
+  ([#1036](https://github.com/Python-roborock/python-roborock/pull/1036),
+  [`9f9a65e`](https://github.com/Python-roborock/python-roborock/commit/9f9a65ed015f5665fe76fed4a2dea43395e93f16))
+
+
+## v7.34.0 (2026-11-25)
+
+### Chores
+
+- Add automated PR labeling workflow
+  ([#1091](https://github.com/Python-roborock/python-roborock/pull/1091),
+  [`dfb8159`](https://github.com/Python-roborock/python-roborock/commit/dfb8159c5310a1d317c512b381f2ef097a287896))
+
+- Simplify labeler workflow to actions/labeler only
+  ([#1091](https://github.com/Python-roborock/python-roborock/pull/1091),
+  [`dfb8159`](https://github.com/Python-roborock/python-roborock/commit/dfb8159c5310a1d317c512b381f2ef097a287896))
+
+- Use major version tag for actions/labeler
+  ([#1091](https://github.com/Python-roborock/python-roborock/pull/1091),
+  [`dfb8159`](https://github.com/Python-roborock/python-roborock/commit/dfb8159c5310a1d317c512b381f2ef097a287896))
+
+### Features
+
+- **v1**: Generalize segment clean mode updates and preserve existing settings
+  ([#1050](https://github.com/Python-roborock/python-roborock/pull/1050),
+  [`2a051f2`](https://github.com/Python-roborock/python-roborock/commit/2a051f230faaefbf1c36e338ec0ba29de614b48d))
+
+
+## v7.33.0 (2026-11-25)
+
+### Features
+
+- **v1**: Add collision avoidance traits
+  ([#1089](https://github.com/Python-roborock/python-roborock/pull/1089),
+  [`b436fcf`](https://github.com/Python-roborock/python-roborock/commit/b436fcf9aa2c7b4c6ce0fafd0521717aa8b4310d))
+
+
+## v7.32.0 (2026-11-24)
+
+### Chores
+
+- **v1**: Drop the duplicate status read-back close test
+  ([#1085](https://github.com/Python-roborock/python-roborock/pull/1085),
+  [`2e1cf1f`](https://github.com/Python-roborock/python-roborock/commit/2e1cf1fa9a2c007fe76e1f1b87dfc8c17c790061))
+
+### Features
+
+- **v1**: Add dock strainer and cleaning brush consumable fields
+  ([#1088](https://github.com/Python-roborock/python-roborock/pull/1088),
+  [`ab8f122`](https://github.com/Python-roborock/python-roborock/commit/ab8f122c5a750e247e679b69eab99ef3873d7cdb))
+
+
+## v7.31.1 (2026-11-24)
+
+### Bug Fixes
+
+- Surface gh stderr on GraphQL failure in pr-triage CLI
+  ([#1082](https://github.com/Python-roborock/python-roborock/pull/1082),
+  [`005152d`](https://github.com/Python-roborock/python-roborock/commit/005152d3e2b7df696eac2167855a5a84d2d6b2bd))
+
+### Documentation
+
+- Document map-edit, customised clean, timer and retry commands
+  ([#1035](https://github.com/Python-roborock/python-roborock/pull/1035),
+  [`6111aed`](https://github.com/Python-roborock/python-roborock/commit/6111aed243862753352d0b3e82a30d09b0a5fb44))
+
+
+## v7.31.0 (2026-11-23)
+
+### Chores
+
+- **ci**: Centralize CI version variables with comments
+  ([#1083](https://github.com/Python-roborock/python-roborock/pull/1083),
+  [`93f0d98`](https://github.com/Python-roborock/python-roborock/commit/93f0d987c64e7eeff809efb7e89c05e1fd62254c))
+
+- **ci**: Drop unused SEMANTIC_RELEASE_VERSION env var
+  ([#1083](https://github.com/Python-roborock/python-roborock/pull/1083),
+  [`93f0d98`](https://github.com/Python-roborock/python-roborock/commit/93f0d987c64e7eeff809efb7e89c05e1fd62254c))
+
+- **ci**: Parallelize tests, cache uv, and run semantic-release via uvx
+  ([#1083](https://github.com/Python-roborock/python-roborock/pull/1083),
+  [`93f0d98`](https://github.com/Python-roborock/python-roborock/commit/93f0d987c64e7eeff809efb7e89c05e1fd62254c))
+
+- **ci**: Speed up CI with uvx semantic-release, xdist, and uv caching
+  ([#1083](https://github.com/Python-roborock/python-roborock/pull/1083),
+  [`93f0d98`](https://github.com/Python-roborock/python-roborock/commit/93f0d987c64e7eeff809efb7e89c05e1fd62254c))
+
+### Features
+
+- **v1**: Add clean_segments helper to CommandTrait
+  ([#1081](https://github.com/Python-roborock/python-roborock/pull/1081),
+  [`390afc8`](https://github.com/Python-roborock/python-roborock/commit/390afc8080fb41a1650d30c5de8c92fd2e4e278b))
+
+- **v1**: Add clean_segments helper to RoomsTrait
+  ([#1081](https://github.com/Python-roborock/python-roborock/pull/1081),
+  [`390afc8`](https://github.com/Python-roborock/python-roborock/commit/390afc8080fb41a1650d30c5de8c92fd2e4e278b))
+
+### Refactoring
+
+- Move clean_segments to RoomsTrait
+  ([#1081](https://github.com/Python-roborock/python-roborock/pull/1081),
+  [`390afc8`](https://github.com/Python-roborock/python-roborock/commit/390afc8080fb41a1650d30c5de8c92fd2e4e278b))
+
+
+## v7.30.1 (2026-11-23)
+
+### Bug Fixes
+
+- **q7**: Return display_name from fault_name
+  ([#1074](https://github.com/Python-roborock/python-roborock/pull/1074),
+  [`dd74fa1`](https://github.com/Python-roborock/python-roborock/commit/dd74fa116cd2ab37eefe146be4c7262742ca36d8))
+
+- **q7**: Stop B01Fault codes collapsing into aliases
+  ([#1074](https://github.com/Python-roborock/python-roborock/pull/1074),
+  [`dd74fa1`](https://github.com/Python-roborock/python-roborock/commit/dd74fa116cd2ab37eefe146be4c7262742ca36d8))
+
+
+## v7.30.0 (2026-11-23)
+
+### Features
+
+- Add Q7 remote control trait
+  ([#1039](https://github.com/Python-roborock/python-roborock/pull/1039),
+  [`42976c0`](https://github.com/Python-roborock/python-roborock/commit/42976c05254f7e86b930c8fb17db9b68b90f71b9))
+
+- Add Q7 zone cleaning ([#1039](https://github.com/Python-roborock/python-roborock/pull/1039),
+  [`42976c0`](https://github.com/Python-roborock/python-roborock/commit/42976c05254f7e86b930c8fb17db9b68b90f71b9))
+
+
+## v7.29.1 (2026-11-23)
+
+### Bug Fixes
+
+- Align feature docs with runtime family fallback
+  ([#1033](https://github.com/Python-roborock/python-roborock/pull/1033),
+  [`3077c7f`](https://github.com/Python-roborock/python-roborock/commit/3077c7f81510b757af3e873d57e90847b82fe3aa))
+
+- Decode product families when generating feature docs
+  ([#1033](https://github.com/Python-roborock/python-roborock/pull/1033),
+  [`3077c7f`](https://github.com/Python-roborock/python-roborock/commit/3077c7f81510b757af3e873d57e90847b82fe3aa))
+
+- Pass an explicit TLS version to the MQTT client
+  ([#1078](https://github.com/Python-roborock/python-roborock/pull/1078),
+  [`6188f86`](https://github.com/Python-roborock/python-roborock/commit/6188f86ae5f5fcff544df16e0226dad5b4084476))
+
+- Time out local connection attempts to unreachable devices
+  ([#1077](https://github.com/Python-roborock/python-roborock/pull/1077),
+  [`be3a835`](https://github.com/Python-roborock/python-roborock/commit/be3a835f34604a34e6649dcc51febd1b3ec20336))
+
+- **v1**: Ignore water codes pushed to water-slide devices that the slider cannot name
+  ([#1067](https://github.com/Python-roborock/python-roborock/pull/1067),
+  [`f72b355`](https://github.com/Python-roborock/python-roborock/commit/f72b35541abac9881f675863d4db2315c17f3978))
+
+- **v1**: Read back status after fan or water pushes
+  ([#1067](https://github.com/Python-roborock/python-roborock/pull/1067),
+  [`f72b355`](https://github.com/Python-roborock/python-roborock/commit/f72b35541abac9881f675863d4db2315c17f3978))
+
+- **v1**: Refresh status after fan or water pushes
+  ([#1067](https://github.com/Python-roborock/python-roborock/pull/1067),
+  [`f72b355`](https://github.com/Python-roborock/python-roborock/commit/f72b35541abac9881f675863d4db2315c17f3978))
+
+- **v1**: Skip multi-map rooms without a cloud room id
+  ([#1079](https://github.com/Python-roborock/python-roborock/pull/1079),
+  [`64a7d4f`](https://github.com/Python-roborock/python-roborock/commit/64a7d4f698657c834b75dc2b0e88cb8c0ed7de92))
+
+### Documentation
+
+- **v1**: Describe pushed status updates and the status read-back
+  ([#1067](https://github.com/Python-roborock/python-roborock/pull/1067),
+  [`f72b355`](https://github.com/Python-roborock/python-roborock/commit/f72b35541abac9881f675863d4db2315c17f3978))
+
+
+## v7.29.0 (2026-11-23)
+
+### Features
+
+- Add new V1 dock types and align dock capabilities with the app
+  ([#1047](https://github.com/Python-roborock/python-roborock/pull/1047),
+  [`2304dd6`](https://github.com/Python-roborock/python-roborock/commit/2304dd6ce3f0fa207a3f43406fbdd124c47d8ade))
+
+- Add V1 dock types 48 and 50 and fix F2R, K1S and Hera dock capabilities
+  ([#1047](https://github.com/Python-roborock/python-roborock/pull/1047),
+  [`2304dd6`](https://github.com/Python-roborock/python-roborock/commit/2304dd6ce3f0fa207a3f43406fbdd124c47d8ade))
+
+### Refactoring
+
+- Drop the separate Shell E hot wash dock flag
+  ([#1047](https://github.com/Python-roborock/python-roborock/pull/1047),
+  [`2304dd6`](https://github.com/Python-roborock/python-roborock/commit/2304dd6ce3f0fa207a3f43406fbdd124c47d8ade))
+
+
+## v7.28.0 (2026-11-22)
+
+### Bug Fixes
+
+- Treat the roller mop as a mop module for water and custom modes
+  ([#1046](https://github.com/Python-roborock/python-roborock/pull/1046),
+  [`8c17286`](https://github.com/Python-roborock/python-roborock/commit/8c17286b9af05850187739c5ea64ebaf3566f2f6))
+
+### Chores
+
+- Disable pytest benchmarks by default
+  ([#1073](https://github.com/Python-roborock/python-roborock/pull/1073),
+  [`bddf50c`](https://github.com/Python-roborock/python-roborock/commit/bddf50c9677c915f743b57442d7b6bfd94f1aecc))
+
+- Refine agent skills, add triage CLI, and disable benchmarks by default
+  ([#1073](https://github.com/Python-roborock/python-roborock/pull/1073),
+  [`bddf50c`](https://github.com/Python-roborock/python-roborock/commit/bddf50c9677c915f743b57442d7b6bfd94f1aecc))
+
+### Documentation
+
+- Extract pr-triage GraphQL query and bucketing into script
+  ([#1073](https://github.com/Python-roborock/python-roborock/pull/1073),
+  [`bddf50c`](https://github.com/Python-roborock/python-roborock/commit/bddf50c9677c915f743b57442d7b6bfd94f1aecc))
+
+- Refine agent guidelines, code-review, and pr-triage skills
+  ([#1073](https://github.com/Python-roborock/python-roborock/pull/1073),
+  [`bddf50c`](https://github.com/Python-roborock/python-roborock/commit/bddf50c9677c915f743b57442d7b6bfd94f1aecc))
+
+### Features
+
+- Add V1 product nicknames for models that fall back to PEARLPLUS
+  ([#1046](https://github.com/Python-roborock/python-roborock/pull/1046),
+  [`8c17286`](https://github.com/Python-roborock/python-roborock/commit/8c17286b9af05850187739c5ea64ebaf3566f2f6))
+
+- Add V1 product nicknames from the Roborock app
+  ([#1046](https://github.com/Python-roborock/python-roborock/pull/1046),
+  [`8c17286`](https://github.com/Python-roborock/python-roborock/commit/8c17286b9af05850187739c5ea64ebaf3566f2f6))
+
+
+## v7.27.0 (2026-11-22)
+
+### Chores
+
+- Align mypy config and type stubs in pyproject.toml
+  ([#1072](https://github.com/Python-roborock/python-roborock/pull/1072),
+  [`8551bd8`](https://github.com/Python-roborock/python-roborock/commit/8551bd8106bebfd368448a193c9cd85b6221db33))
+
+- **deps**: Allow pycryptodome 4
+  ([#1076](https://github.com/Python-roborock/python-roborock/pull/1076),
+  [`aaea795`](https://github.com/Python-roborock/python-roborock/commit/aaea7959961f2c5382a4ebf6661ec4b77b31d88a))
+
+- **test**: Remove redundant mock test for clean detail commands
+  ([#1063](https://github.com/Python-roborock/python-roborock/pull/1063),
+  [`8f857ce`](https://github.com/Python-roborock/python-roborock/commit/8f857ce83c1d31cfbde8a5eb72d620de10ad274e))
+
+### Features
+
+- Add GET_CLEAN_DETAIL and GET_RT_CLEAN_DETAIL commands
+  ([#1063](https://github.com/Python-roborock/python-roborock/pull/1063),
+  [`8f857ce`](https://github.com/Python-roborock/python-roborock/commit/8f857ce83c1d31cfbde8a5eb72d620de10ad274e))
+
+
+## v7.26.1 (2026-11-22)
+
+### Bug Fixes
+
+- Wait for device readiness in reconnect test
+  ([#1071](https://github.com/Python-roborock/python-roborock/pull/1071),
+  [`223d18f`](https://github.com/Python-roborock/python-roborock/commit/223d18fff0478ca3f67c564421a6812902970417))
+
+- **v1**: Aggregate multi-phase cleaning records
+  ([#1058](https://github.com/Python-roborock/python-roborock/pull/1058),
+  [`4f8ca86`](https://github.com/Python-roborock/python-roborock/commit/4f8ca86839fe09a78421750db742378190f406df))
+
+- **v1**: Decode unrecognized error and status codes as unknown
+  ([#1057](https://github.com/Python-roborock/python-roborock/pull/1057),
+  [`2527d9a`](https://github.com/Python-roborock/python-roborock/commit/2527d9a979876f0474c65d062a6046f02b064c25))
+
+- **v1**: Report empty trait list replies as parsing errors
+  ([#1056](https://github.com/Python-roborock/python-roborock/pull/1056),
+  [`85d7514`](https://github.com/Python-roborock/python-roborock/commit/85d75144ec225f1284b408be44827c4e23b54c9d))
+
+- **v1**: Serialize the last clean record of the clean summary
+  ([#1059](https://github.com/Python-roborock/python-roborock/pull/1059),
+  [`bf5b6f2`](https://github.com/Python-roborock/python-roborock/commit/bf5b6f28e31a6d1234f29831fd12fb9e7a775ead))
+
+- **v1**: Update wash towel mode after setting it
+  ([#1060](https://github.com/Python-roborock/python-roborock/pull/1060),
+  [`e1220ee`](https://github.com/Python-roborock/python-roborock/commit/e1220eec4e38ed28c6ed3c893f9a5065af21e1ed))
+
+
+## v7.26.0 (2026-11-22)
+
+### Bug Fixes
+
+- Redact private data in device diagnostics
+  ([#1026](https://github.com/Python-roborock/python-roborock/pull/1026),
+  [`02b84cf`](https://github.com/Python-roborock/python-roborock/commit/02b84cf65a491e6036ab4dea7db2583692ccaf3b))
+
+- Simplify Q10 room cleaning state and commands
+  ([#935](https://github.com/Python-roborock/python-roborock/pull/935),
+  [`135b43a`](https://github.com/Python-roborock/python-roborock/commit/135b43a5e7e09c515e63ca440f108a9f52b7d51e))
+
+- Use DPS conversion for Q10 room settings
+  ([#935](https://github.com/Python-roborock/python-roborock/pull/935),
+  [`135b43a`](https://github.com/Python-roborock/python-roborock/commit/135b43a5e7e09c515e63ca440f108a9f52b7d51e))
+
+### Chores
+
+- Add Qrevo S Pro device data
+  ([#1052](https://github.com/Python-roborock/python-roborock/pull/1052),
+  [`71fde3b`](https://github.com/Python-roborock/python-roborock/commit/71fde3bc2983ad1722deb671162a35866c407074))
+
+### Features
+
+- Add Q10 customized cleaning controls
+  ([#935](https://github.com/Python-roborock/python-roborock/pull/935),
+  [`135b43a`](https://github.com/Python-roborock/python-roborock/commit/135b43a5e7e09c515e63ca440f108a9f52b7d51e))
+
+### Refactoring
+
+- Decode A01 JSON data point values when they arrive
+  ([#1026](https://github.com/Python-roborock/python-roborock/pull/1026),
+  [`02b84cf`](https://github.com/Python-roborock/python-roborock/commit/02b84cf65a491e6036ab4dea7db2583692ccaf3b))
+
+- Decode JSON strings before redacting diagnostics
+  ([#1026](https://github.com/Python-roborock/python-roborock/pull/1026),
+  [`02b84cf`](https://github.com/Python-roborock/python-roborock/commit/02b84cf65a491e6036ab4dea7db2583692ccaf3b))
+
+- Tidy A01 decoding follow-ups
+  ([#1026](https://github.com/Python-roborock/python-roborock/pull/1026),
+  [`02b84cf`](https://github.com/Python-roborock/python-roborock/commit/02b84cf65a491e6036ab4dea7db2583692ccaf3b))
+
+
+## v7.25.0 (2026-11-21)
+
+### Features
+
+- Add Q7 zone cleaning ([#1038](https://github.com/Python-roborock/python-roborock/pull/1038),
+  [`e9d8b34`](https://github.com/Python-roborock/python-roborock/commit/e9d8b34f9d754420695c0432f1c5bb444319d0d3))
+
+
+## v7.24.0 (2026-11-21)
+
+### Features
+
+- **map**: Plan V1 dynamic element page updates
+  ([#1010](https://github.com/Python-roborock/python-roborock/pull/1010),
+  [`769f35f`](https://github.com/Python-roborock/python-roborock/commit/769f35f60bb6bc2b4746cf46efd29994acfdcb29))
+
+
+## v7.23.2 (2026-11-16)
+
+### Bug Fixes
+
+- **b01**: Isolate Q7 map response assemblers per subscription
+  ([#1051](https://github.com/Python-roborock/python-roborock/pull/1051),
+  [`251a1c4`](https://github.com/Python-roborock/python-roborock/commit/251a1c425b3ca7c3c24f87296d58cbb3380f035b))
+
+### Chores
+
+- Add Qrevo 2 Pro device data
+  ([#1028](https://github.com/Python-roborock/python-roborock/pull/1028),
+  [`f4b4e4e`](https://github.com/Python-roborock/python-roborock/commit/f4b4e4e48b198688713b1156e8c08a71dd487e67))
+
+- Add Saros 10R device info ([#1031](https://github.com/Python-roborock/python-roborock/pull/1031),
+  [`c245569`](https://github.com/Python-roborock/python-roborock/commit/c2455690698cd0774aa0ccac2f543e681e2c77c5))
+
+### Refactoring
+
+- **map**: Consolidate Q10 render config and grid constants
+  ([#1011](https://github.com/Python-roborock/python-roborock/pull/1011),
+  [`916e5e8`](https://github.com/Python-roborock/python-roborock/commit/916e5e8b3473bb939be4f852124b2733a4154811))
+
+
+## v7.23.1 (2026-11-15)
+
+### Bug Fixes
+
+- Correct unknown model families in device catalogue
+  ([#1029](https://github.com/Python-roborock/python-roborock/pull/1029),
+  [`fe38922`](https://github.com/Python-roborock/python-roborock/commit/fe38922a0b98635398ee7879564f3dc5cc44f8ba))
+
+- Report unknown product families in device info
+  ([#1029](https://github.com/Python-roborock/python-roborock/pull/1029),
+  [`fe38922`](https://github.com/Python-roborock/python-roborock/commit/fe38922a0b98635398ee7879564f3dc5cc44f8ba))
+
+
+## v7.23.0 (2026-11-15)
+
+### Features
+
+- **camera**: Expose V1 camera signaling commands
+  ([#1023](https://github.com/Python-roborock/python-roborock/pull/1023),
+  [`b77c102`](https://github.com/Python-roborock/python-roborock/commit/b77c1026d54b99d338f27dd611fb2915612ea97f))
+
+
+## v7.22.2 (2026-11-15)
+
+### Bug Fixes
+
+- **b01**: Reassemble fragmented B01/Q7 live map responses
+  ([#1048](https://github.com/Python-roborock/python-roborock/pull/1048),
+  [`1fd6b5e`](https://github.com/Python-roborock/python-roborock/commit/1fd6b5efdf071ace9738866b18e2343c2beb0bee))
+
+
+## v7.22.1 (2026-11-14)
+
+### Bug Fixes
+
+- Wrap empty cleaning record responses as parsing errors
+  ([#1034](https://github.com/Python-roborock/python-roborock/pull/1034),
+  [`590ba8c`](https://github.com/Python-roborock/python-roborock/commit/590ba8cc0e94350e3c2a12c28ab26d50730e897b))
+
+
+## v7.22.0 (2026-11-09)
+
+### Bug Fixes
+
+- Preserve Q10 room labels and sample header calibration
+  ([#939](https://github.com/Python-roborock/python-roborock/pull/939),
+  [`3ec517e`](https://github.com/Python-roborock/python-roborock/commit/3ec517e8d4cdca89f5cd92c20b9403d9103a98f9))
+
+### Features
+
+- Expose Q10 current cleaning room
+  ([#939](https://github.com/Python-roborock/python-roborock/pull/939),
+  [`3ec517e`](https://github.com/Python-roborock/python-roborock/commit/3ec517e8d4cdca89f5cd92c20b9403d9103a98f9))
+
+
+## v7.21.0 (2026-11-08)
+
+### Bug Fixes
+
+- Keep Q10 archive traits lightweight
+  ([#937](https://github.com/Python-roborock/python-roborock/pull/937),
+  [`252ec92`](https://github.com/Python-roborock/python-roborock/commit/252ec92dc19cefb43108fb42a0e8f41e2937517a))
+
+### Features
+
+- Expose Q10 map archives ([#937](https://github.com/Python-roborock/python-roborock/pull/937),
+  [`252ec92`](https://github.com/Python-roborock/python-roborock/commit/252ec92dc19cefb43108fb42a0e8f41e2937517a))
+
+
+## v7.20.0 (2026-11-08)
+
+### Bug Fixes
+
+- **v1**: Correct feature gate, require repeat, reject malformed entries
+  ([#984](https://github.com/Python-roborock/python-roborock/pull/984),
+  [`e6d5196`](https://github.com/Python-roborock/python-roborock/commit/e6d5196649f02360be308e7cc84178571ac7a732))
+
+- **v1**: Require mop_mode in set_clean_then_mop, document repeat reset
+  ([#984](https://github.com/Python-roborock/python-roborock/pull/984),
+  [`e6d5196`](https://github.com/Python-roborock/python-roborock/commit/e6d5196649f02360be308e7cc84178571ac7a732))
+
+- **v1**: Serialize writes and round-trip unmodeled fields losslessly
+  ([#984](https://github.com/Python-roborock/python-roborock/pull/984),
+  [`e6d5196`](https://github.com/Python-roborock/python-roborock/commit/e6d5196649f02360be308e7cc84178571ac7a732))
+
+### Chores
+
+- Fix codespell typo in customize clean mode tests
+  ([#984](https://github.com/Python-roborock/python-roborock/pull/984),
+  [`e6d5196`](https://github.com/Python-roborock/python-roborock/commit/e6d5196649f02360be308e7cc84178571ac7a732))
+
+### Documentation
+
+- Add adversarial self-check to code-review skill
+  ([#1020](https://github.com/Python-roborock/python-roborock/pull/1020),
+  [`9d73026`](https://github.com/Python-roborock/python-roborock/commit/9d73026844def166c6243db8f586481090d63210))
+
+### Features
+
+- **v1**: Expose per-room clean-then-mop via customize clean mode
+  ([#984](https://github.com/Python-roborock/python-roborock/pull/984),
+  [`e6d5196`](https://github.com/Python-roborock/python-roborock/commit/e6d5196649f02360be308e7cc84178571ac7a732))
+
+
+## v7.19.0 (2026-11-08)
+
+### Bug Fixes
+
+- **dyad**: Decode F25 Ultra drying mode
+  ([#1019](https://github.com/Python-roborock/python-roborock/pull/1019),
+  [`a2cfdcf`](https://github.com/Python-roborock/python-roborock/commit/a2cfdcf133f4c8a0ab9e93b145ea40727f4d0aae))
+
+### Features
+
+- **dyad**: Add F25 Ultra drying mode, schedule and reset support
+  ([#1019](https://github.com/Python-roborock/python-roborock/pull/1019),
+  [`a2cfdcf`](https://github.com/Python-roborock/python-roborock/commit/a2cfdcf133f4c8a0ab9e93b145ea40727f4d0aae))
+
+- **dyad**: Add filter and brush reset commands
+  ([#1019](https://github.com/Python-roborock/python-roborock/pull/1019),
+  [`a2cfdcf`](https://github.com/Python-roborock/python-roborock/commit/a2cfdcf133f4c8a0ab9e93b145ea40727f4d0aae))
+
+- **dyad**: Decode schedule and add drying commands
+  ([#1019](https://github.com/Python-roborock/python-roborock/pull/1019),
+  [`a2cfdcf`](https://github.com/Python-roborock/python-roborock/commit/a2cfdcf133f4c8a0ab9e93b145ea40727f4d0aae))
+
+### Refactoring
+
+- Give water slide modes their own enum values
+  ([#993](https://github.com/Python-roborock/python-roborock/pull/993),
+  [`4924dca`](https://github.com/Python-roborock/python-roborock/commit/4924dca2e210e72c1f7bc4d7c0cea847ea875142))
+
+
+## v7.18.0 (2026-11-08)
+
+### Features
+
+- Add Q10 map management controls
+  ([#934](https://github.com/Python-roborock/python-roborock/pull/934),
+  [`99e47d2`](https://github.com/Python-roborock/python-roborock/commit/99e47d20a0e3552f1bc8c638ee4ebd5d8aee2bfd))
+
+
+## v7.17.0 (2026-11-08)
+
+### Features
+
+- Render Q10 map obstacle markers
+  ([#938](https://github.com/Python-roborock/python-roborock/pull/938),
+  [`f0341e8`](https://github.com/Python-roborock/python-roborock/commit/f0341e8629f65393b84df2c5077eef8ce36e5ed0))
+
+
+## v7.16.0 (2026-11-08)
+
+### Features
+
+- **dyad**: Decode F25 Ultra data points
+  ([#1017](https://github.com/Python-roborock/python-roborock/pull/1017),
+  [`2052b09`](https://github.com/Python-roborock/python-roborock/commit/2052b09832b3d26cbebcce94a9c6271dea0e2441))
+
+
+## v7.15.3 (2026-11-08)
+
+### Bug Fixes
+
+- **dyad**: Add steam and hot water clean modes
+  ([#1015](https://github.com/Python-roborock/python-roborock/pull/1015),
+  [`ba86fec`](https://github.com/Python-roborock/python-roborock/commit/ba86fec51f905f1f58f7208031127d211c250e56))
+
+- **dyad**: Parametrize clean mode tests with F25 Ultra codes
+  ([#1015](https://github.com/Python-roborock/python-roborock/pull/1015),
+  [`ba86fec`](https://github.com/Python-roborock/python-roborock/commit/ba86fec51f905f1f58f7208031127d211c250e56))
+
+### Documentation
+
+- **dyad**: Note F25 Ultra reports Sponge mode as clean mode 3
+  ([#1015](https://github.com/Python-roborock/python-roborock/pull/1015),
+  [`ba86fec`](https://github.com/Python-roborock/python-roborock/commit/ba86fec51f905f1f58f7208031127d211c250e56))
+
+
+## v7.15.2 (2026-11-02)
+
+### Bug Fixes
+
+- **mower**: Document error semantics and log unknown status codes
+  ([#1009](https://github.com/Python-roborock/python-roborock/pull/1009),
+  [`8ee7d76`](https://github.com/Python-roborock/python-roborock/commit/8ee7d76bdda63271f94d14521dd02ab23133386a))
+
+### Documentation
+
+- Add pr-triage agent skill ([#1007](https://github.com/Python-roborock/python-roborock/pull/1007),
+  [`b68ee94`](https://github.com/Python-roborock/python-roborock/commit/b68ee9487ad3eae726ef388f0d4c2680d1f53211))
+
+- Refine pr-triage SHA comparison, author replies, and approved bucket
+  ([#1007](https://github.com/Python-roborock/python-roborock/pull/1007),
+  [`b68ee94`](https://github.com/Python-roborock/python-roborock/commit/b68ee9487ad3eae726ef388f0d4c2680d1f53211))
+
+### Refactoring
+
+- Split web_api into per-resource modules
+  ([#1006](https://github.com/Python-roborock/python-roborock/pull/1006),
+  [`f1fa0ee`](https://github.com/Python-roborock/python-roborock/commit/f1fa0ee322162077114cac359d29c1184b95ef50))
+
+- **map**: Move Q10 rasterization from parser into render module
+  ([#986](https://github.com/Python-roborock/python-roborock/pull/986),
+  [`a4f29a6`](https://github.com/Python-roborock/python-roborock/commit/a4f29a6f829ed096d3bb2c71ff873e611efc3e3f))
+
+- **web_api**: Remove unused stdlib and private re-exports from __init__
+  ([#1006](https://github.com/Python-roborock/python-roborock/pull/1006),
+  [`f1fa0ee`](https://github.com/Python-roborock/python-roborock/commit/f1fa0ee322162077114cac359d29c1184b95ef50))
+
+
+## v7.15.1 (2026-11-01)
+
+### Bug Fixes
+
+- Reassemble V1 map responses split into multiple messages
+  ([#1004](https://github.com/Python-roborock/python-roborock/pull/1004),
+  [`fd88b3e`](https://github.com/Python-roborock/python-roborock/commit/fd88b3eaf86262980b34f1264d696377dbcf8758))
+
+
+## v7.15.0 (2026-11-01)
+
+### Bug Fixes
+
+- **camera**: Address review feedback on signaling models, parsing, and tests
+  ([#981](https://github.com/Python-roborock/python-roborock/pull/981),
+  [`271436a`](https://github.com/Python-roborock/python-roborock/commit/271436aef132bb8bfb0e0f635ce03a52b592bea0))
+
+- **camera**: Align signaling with repository conventions
+  ([#981](https://github.com/Python-roborock/python-roborock/pull/981),
+  [`271436a`](https://github.com/Python-roborock/python-roborock/commit/271436aef132bb8bfb0e0f635ce03a52b592bea0))
+
+- **mower**: Lowercase enum values, trim docstrings, and remove legacy state enum
+  ([#1002](https://github.com/Python-roborock/python-roborock/pull/1002),
+  [`fa1e62b`](https://github.com/Python-roborock/python-roborock/commit/fa1e62bae559438e808ffb4b5ba3996521db711d))
+
+- **mower**: Return cls.UNKNOWN directly in MowerEnum.from_code
+  ([#1002](https://github.com/Python-roborock/python-roborock/pull/1002),
+  [`fa1e62b`](https://github.com/Python-roborock/python-roborock/commit/fa1e62bae559438e808ffb4b5ba3996521db711d))
+
+### Chores
+
+- **camera**: Split TURN server validation tests
+  ([#981](https://github.com/Python-roborock/python-roborock/pull/981),
+  [`271436a`](https://github.com/Python-roborock/python-roborock/commit/271436aef132bb8bfb0e0f635ce03a52b592bea0))
+
+### Features
+
+- **camera**: Add camera signaling models, ICE parsing utilities, and payload serialization
+  ([#981](https://github.com/Python-roborock/python-roborock/pull/981),
+  [`271436a`](https://github.com/Python-roborock/python-roborock/commit/271436aef132bb8bfb0e0f635ce03a52b592bea0))
+
+- **map**: Add V1 dynamic map command models
+  ([#1005](https://github.com/Python-roborock/python-roborock/pull/1005),
+  [`afee561`](https://github.com/Python-roborock/python-roborock/commit/afee5617218e90fffd277b75d9ff8aedb2daf92d))
+
+- **mower**: Add typed status models and protocol enums
+  ([#1002](https://github.com/Python-roborock/python-roborock/pull/1002),
+  [`fa1e62b`](https://github.com/Python-roborock/python-roborock/commit/fa1e62bae559438e808ffb4b5ba3996521db711d))
+
+
+## v7.14.1 (2026-10-31)
+
+### Bug Fixes
+
+- **a01**: Skip DP 225 on Zeo H1 Neo
+  ([#1003](https://github.com/Python-roborock/python-roborock/pull/1003),
+  [`138a547`](https://github.com/Python-roborock/python-roborock/commit/138a5475a2f497bcf1556ed77cce9aa2b1b32e5e))
+
+
+## v7.14.0 (2026-10-31)
+
+### Bug Fixes
+
+- **cli**: Simplify cloud job JSON parsing
+  ([#994](https://github.com/Python-roborock/python-roborock/pull/994),
+  [`25128e7`](https://github.com/Python-roborock/python-roborock/commit/25128e7a8459a666de3d0941925756b12dd5799a))
+
+- **map**: Use typing.Self and cover absent find_block case
+  ([#1001](https://github.com/Python-roborock/python-roborock/pull/1001),
+  [`aa9ce28`](https://github.com/Python-roborock/python-roborock/commit/aa9ce28f672be6916a566f038ee35146919192fc))
+
+- **testing**: Generate valid V1 maps and honor custom handlers
+  ([#1000](https://github.com/Python-roborock/python-roborock/pull/1000),
+  [`4c0586d`](https://github.com/Python-roborock/python-roborock/commit/4c0586d57fbd62803b0155500e36c401e3d03332))
+
+### Documentation
+
+- Expose code-review skill under .github/skills for GitHub Copilot
+  ([#988](https://github.com/Python-roborock/python-roborock/pull/988),
+  [`85e2f3c`](https://github.com/Python-roborock/python-roborock/commit/85e2f3c6180d6245da5b11a22059c5ab288e587d))
+
+- Expose code-review skill under .github/skills for GitHub Copilot
+  ([#989](https://github.com/Python-roborock/python-roborock/pull/989),
+  [`5787a6f`](https://github.com/Python-roborock/python-roborock/commit/5787a6f6b86fb2114a9fa0bd1a8a4bcf8e992b34))
+
+- Refine code-review skill with conformance, cache, and async checks
+  ([#989](https://github.com/Python-roborock/python-roborock/pull/989),
+  [`5787a6f`](https://github.com/Python-roborock/python-roborock/commit/5787a6f6b86fb2114a9fa0bd1a8a4bcf8e992b34))
+
+- **map**: Clarify normalization of JSON nonces
+  ([#1001](https://github.com/Python-roborock/python-roborock/pull/1001),
+  [`aa9ce28`](https://github.com/Python-roborock/python-roborock/commit/aa9ce28f672be6916a566f038ee35146919192fc))
+
+### Features
+
+- Add cloud job updates to API and CLI
+  ([#994](https://github.com/Python-roborock/python-roborock/pull/994),
+  [`25128e7`](https://github.com/Python-roborock/python-roborock/commit/25128e7a8459a666de3d0941925756b12dd5799a))
+
+- Add v1 map block container helpers for dynamic map diffs
+  ([#1001](https://github.com/Python-roborock/python-roborock/pull/1001),
+  [`aa9ce28`](https://github.com/Python-roborock/python-roborock/commit/aa9ce28f672be6916a566f038ee35146919192fc))
+
+- **cli**: Add cloud job update command
+  ([#994](https://github.com/Python-roborock/python-roborock/pull/994),
+  [`25128e7`](https://github.com/Python-roborock/python-roborock/commit/25128e7a8459a666de3d0941925756b12dd5799a))
+
+- **map**: Add V1 map block container helpers
+  ([#1001](https://github.com/Python-roborock/python-roborock/pull/1001),
+  [`aa9ce28`](https://github.com/Python-roborock/python-roborock/commit/aa9ce28f672be6916a566f038ee35146919192fc))
+
+- **testing**: Serve V1 maps from the simulator
+  ([#1000](https://github.com/Python-roborock/python-roborock/pull/1000),
+  [`4c0586d`](https://github.com/Python-roborock/python-roborock/commit/4c0586d57fbd62803b0155500e36c401e3d03332))
+
+- **web_api**: Add cloud job updates
+  ([#994](https://github.com/Python-roborock/python-roborock/pull/994),
+  [`25128e7`](https://github.com/Python-roborock/python-roborock/commit/25128e7a8459a666de3d0941925756b12dd5799a))
+
+
+## v7.13.0 (2026-10-17)
+
+### Features
+
+- Register P30 Pro and decode water and dock status
+  ([#983](https://github.com/Python-roborock/python-roborock/pull/983),
+  [`e46d5ad`](https://github.com/Python-roborock/python-roborock/commit/e46d5ad6885f96dc049deba074295bd1f2cd2ae7))
+
+
+## v7.12.4 (2026-10-17)
+
+### Bug Fixes
+
+- Classify in-between water slide positions in cleaning mode
+  ([#961](https://github.com/Python-roborock/python-roborock/pull/961),
+  [`edc2e49`](https://github.com/Python-roborock/python-roborock/commit/edc2e4980ee0d2c911da1bda168084682065a0fa))
+
+- Preserve water-slide codes in cleaning-mode commands and status
+  ([#961](https://github.com/Python-roborock/python-roborock/pull/961),
+  [`edc2e49`](https://github.com/Python-roborock/python-roborock/commit/edc2e4980ee0d2c911da1bda168084682065a0fa))
+
+### Documentation
+
+- Document camera live view WebRTC signaling protocol for V1 vacuums
+  ([#980](https://github.com/Python-roborock/python-roborock/pull/980),
+  [`6a0aab0`](https://github.com/Python-roborock/python-roborock/commit/6a0aab0543d6812c3eafa92571605444ab74cdb3))
+
+- Document water_box_custom_mode values (fixes #225)
+  ([#979](https://github.com/Python-roborock/python-roborock/pull/979),
+  [`d68fbad`](https://github.com/Python-roborock/python-roborock/commit/d68fbad365e0139b8810edf9daff69995e550ef3))
+
+- Fix end of file in V1_API_COMMANDS.md
+  ([#979](https://github.com/Python-roborock/python-roborock/pull/979),
+  [`d68fbad`](https://github.com/Python-roborock/python-roborock/commit/d68fbad365e0139b8810edf9daff69995e550ef3))
+
+
+## v7.12.3 (2026-10-12)
+
+### Bug Fixes
+
+- Fix charging for off peak ([#922](https://github.com/Python-roborock/python-roborock/pull/922),
+  [`17a3857`](https://github.com/Python-roborock/python-roborock/commit/17a3857e7b1779ec4538130f3b011d0e3c419765))
+
+
+## v7.12.2 (2026-10-10)
+
+### Bug Fixes
+
+- Select latest V1 cleaning record regardless of response order
+  ([#978](https://github.com/Python-roborock/python-roborock/pull/978),
+  [`88fbe7b`](https://github.com/Python-roborock/python-roborock/commit/88fbe7b7dd3fc20275bfecc15adf27b5abc2c5bd))
+
+
+## v7.12.1 (2026-10-07)
+
+### Bug Fixes
+
+- Map water slide positions to the app's flow ranges
+  ([#975](https://github.com/Python-roborock/python-roborock/pull/975),
+  [`5420f8d`](https://github.com/Python-roborock/python-roborock/commit/5420f8d369f0b7434989019eb4d2fcf04e188743))
+
+### Chores
+
+- **tests**: Address MQTT broker test review
+  ([#950](https://github.com/Python-roborock/python-roborock/pull/950),
+  [`840139a`](https://github.com/Python-roborock/python-roborock/commit/840139aedf91f314f971ead37af70398656d2d94))
+
+- **tests**: Cover mqtt e2e scenarios for MqttSession
+  ([#950](https://github.com/Python-roborock/python-roborock/pull/950),
+  [`840139a`](https://github.com/Python-roborock/python-roborock/commit/840139aedf91f314f971ead37af70398656d2d94))
+
+
+## v7.12.0 (2026-09-27)
+
+### Bug Fixes
+
+- Preserve immutable Q10 points in model conformance checks
+  ([#936](https://github.com/Python-roborock/python-roborock/pull/936),
+  [`14b4bc6`](https://github.com/Python-roborock/python-roborock/commit/14b4bc69e85794a6b448cc0b41379f1ed4cc31b2))
+
+- Request Q10 maps without starting cleaning
+  ([#936](https://github.com/Python-roborock/python-roborock/pull/936),
+  [`14b4bc6`](https://github.com/Python-roborock/python-roborock/commit/14b4bc69e85794a6b448cc0b41379f1ed4cc31b2))
+
+### Features
+
+- Parse Q10 archived map packets
+  ([#936](https://github.com/Python-roborock/python-roborock/pull/936),
+  [`14b4bc6`](https://github.com/Python-roborock/python-roborock/commit/14b4bc69e85794a6b448cc0b41379f1ed4cc31b2))
+
+### Refactoring
+
+- Give Q10 clean-record maps ownership of historical paths
+  ([#936](https://github.com/Python-roborock/python-roborock/pull/936),
+  [`14b4bc6`](https://github.com/Python-roborock/python-roborock/commit/14b4bc69e85794a6b448cc0b41379f1ed4cc31b2))
+
+
+## v7.11.1 (2026-09-26)
+
+### Bug Fixes
+
+- Offload map parsing to worker thread to prevent event loop blocking
+  ([#966](https://github.com/Python-roborock/python-roborock/pull/966),
+  [`dd7b4e7`](https://github.com/Python-roborock/python-roborock/commit/dd7b4e7e64f3ebbf8728a7e2fd7293ff570bc6a0))
+
+
+## v7.11.0 (2026-09-26)
+
+### Features
+
+- Add resolve_error to StatusTrait
+  ([#968](https://github.com/Python-roborock/python-roborock/pull/968),
+  [`38c2675`](https://github.com/Python-roborock/python-roborock/commit/38c2675441c59aa0b00b9a6d83ae9f6e2b7b3c0c))
+
+
+## v7.10.0 (2026-09-25)
+
+### Features
+
+- **q7**: Add set_button_light trait method
+  ([#843](https://github.com/Python-roborock/python-roborock/pull/843),
+  [`d26173e`](https://github.com/Python-roborock/python-roborock/commit/d26173ec1ed57bbe51b1568b4447ffaa29b3d259))
+
+- **q7**: Add set_button_lights trait method
+  ([#843](https://github.com/Python-roborock/python-roborock/pull/843),
+  [`d26173e`](https://github.com/Python-roborock/python-roborock/commit/d26173ec1ed57bbe51b1568b4447ffaa29b3d259))
+
+### Refactoring
+
+- **q7**: Rename set_button_light to set_button_lights
+  ([#843](https://github.com/Python-roborock/python-roborock/pull/843),
+  [`d26173e`](https://github.com/Python-roborock/python-roborock/commit/d26173ec1ed57bbe51b1568b4447ffaa29b3d259))
+
+
+## v7.9.0 (2026-09-21)
+
+### Features
+
+- Add MopDryerTrait for controlling the dock mop dryer
+  ([#952](https://github.com/Python-roborock/python-roborock/pull/952),
+  [`48f793f`](https://github.com/Python-roborock/python-roborock/commit/48f793fcb1ae13a4b2d21b939150fa464bae7879))
+
+### Refactoring
+
+- Back MopDryerTrait with the dryer setting instead of device status
+  ([#952](https://github.com/Python-roborock/python-roborock/pull/952),
+  [`48f793f`](https://github.com/Python-roborock/python-roborock/commit/48f793fcb1ae13a4b2d21b939150fa464bae7879))
+
+
+## v7.8.2 (2026-09-20)
+
+### Bug Fixes
+
+- Fetch the latest user agreement version instead of hardcoding it
+  ([#960](https://github.com/Python-roborock/python-roborock/pull/960),
+  [`f6a40f8`](https://github.com/Python-roborock/python-roborock/commit/f6a40f8795d7991b85a2e5e99c5dee7bba97aaa5))
+
+
 ## v7.8.1 (2026-09-17)
 
 ### Bug Fixes

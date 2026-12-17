@@ -31,14 +31,30 @@ from collections.abc import Callable
 from datetime import UTC, datetime, time
 from typing import Any, Generic, TypeVar
 
-from roborock.data import DyadProductInfo, DyadSndState, HomeDataProduct, RoborockCategory
+from roborock.data import (
+    DyadProductInfo,
+    DyadScheduleTask,
+    DyadSndState,
+    HomeDataProduct,
+    RoborockBase,
+    RoborockCategory,
+)
 from roborock.data.dyad.dyad_code_mappings import (
     DyadBrushSpeed,
+    DyadCleanAssistPower,
     DyadCleanMode,
+    DyadCleanserAmount,
+    DyadDryingMode,
     DyadError,
+    DyadFlatStatus,
+    DyadPowerwheelDirection,
+    DyadSelfCleanIntensity,
     DyadSelfCleanLevel,
     DyadSelfCleanMode,
+    DyadSelfCleanWaterTemp,
+    DyadSprayMode,
     DyadSuction,
+    DyadTriggerMode,
     DyadWarmLevel,
     DyadWaterLevel,
     RoborockDyadStateCode,
@@ -83,7 +99,7 @@ from roborock.devices.traits.a01.status import ZeoStatusTrait
 from roborock.devices.traits.common import TraitUpdateListener
 from roborock.devices.transport.mqtt_channel import MqttChannel
 from roborock.exceptions import RoborockException
-from roborock.protocols.a01_protocol import decode_rpc_response
+from roborock.protocols.a01_protocol import decode_datapoint_value, decode_rpc_response
 from roborock.roborock_message import (
     RoborockDyadDataProtocol,
     RoborockMessage,
@@ -104,6 +120,15 @@ __all__ = [
 ]
 
 
+def _decode_dyad_schedule(value: Any) -> list[DyadScheduleTask]:
+    """Decode the schedule data point, a list of tasks or an empty string when there are none."""
+    if not value:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"Unexpected schedule value: {value!r}")
+    return [DyadScheduleTask.from_dict(task) for task in value]
+
+
 DYAD_PROTOCOL_ENTRIES: dict[RoborockDyadDataProtocol, Callable] = {
     RoborockDyadDataProtocol.STATUS: lambda val: RoborockDyadStateCode(val).name,
     RoborockDyadDataProtocol.SELF_CLEAN_MODE: lambda val: DyadSelfCleanMode(val).name,
@@ -114,14 +139,16 @@ DYAD_PROTOCOL_ENTRIES: dict[RoborockDyadDataProtocol, Callable] = {
     RoborockDyadDataProtocol.WATER_LEVEL: lambda val: DyadWaterLevel(val).name,
     RoborockDyadDataProtocol.BRUSH_SPEED: lambda val: DyadBrushSpeed(val).name,
     RoborockDyadDataProtocol.POWER: lambda val: int(val),
+    RoborockDyadDataProtocol.AUTO_SELF_CLEAN_SET: lambda val: bool(val),  # self-clean after docking
     RoborockDyadDataProtocol.AUTO_DRY: lambda val: bool(val),
     RoborockDyadDataProtocol.MESH_LEFT: lambda val: int(360000 - val * 60),
     RoborockDyadDataProtocol.BRUSH_LEFT: lambda val: int(360000 - val * 60),
     RoborockDyadDataProtocol.ERROR: lambda val: DyadError(val).name,
     RoborockDyadDataProtocol.VOLUME_SET: lambda val: int(val),
     RoborockDyadDataProtocol.STAND_LOCK_AUTO_RUN: lambda val: bool(val),
+    RoborockDyadDataProtocol.AUTO_SELF_CLEAN_SET_MODE: lambda val: DyadSelfCleanLevel(val).name,
     RoborockDyadDataProtocol.AUTO_DRY_MODE: lambda val: bool(val),
-    RoborockDyadDataProtocol.SILENT_DRY_DURATION: lambda val: int(val),  # in minutes
+    RoborockDyadDataProtocol.SILENT_DRY_DURATION: lambda val: int(val),  # minutes, or DyadDryingMode on F25
     RoborockDyadDataProtocol.SILENT_MODE: lambda val: bool(val),
     RoborockDyadDataProtocol.SILENT_MODE_START_TIME: lambda val: time(
         hour=int(val / 60), minute=val % 60
@@ -133,6 +160,30 @@ DYAD_PROTOCOL_ENTRIES: dict[RoborockDyadDataProtocol, Callable] = {
         int(v) for v in val.split(",")
     ],  # minutes of cleaning in past few days.
     RoborockDyadDataProtocol.TOTAL_RUN_TIME: lambda val: int(val),
+    RoborockDyadDataProtocol.SET_CLEANSER_AMOUNT: lambda val: DyadCleanserAmount(val).name,
+    RoborockDyadDataProtocol.AUTO_SMART_SELF_CLEAN_SET: lambda val: bool(val),
+    RoborockDyadDataProtocol.LIGHT_SET: lambda val: bool(val),
+    RoborockDyadDataProtocol.CLEAN_ASSIST_POWER_SET: lambda val: DyadCleanAssistPower(val).name,
+    RoborockDyadDataProtocol.SELF_CLEAN_WATER_TEMP_LEVEL_SET: lambda val: DyadSelfCleanWaterTemp(val).name,
+    RoborockDyadDataProtocol.DOCK_TYPE: lambda val: int(val),
+    RoborockDyadDataProtocol.WATER_MODE_SUCTION: lambda val: DyadSuction(val).name,
+    RoborockDyadDataProtocol.WATER_MODE_BRUSH_SPEED: lambda val: DyadBrushSpeed(val).name,
+    RoborockDyadDataProtocol.CHARGE_ERROR_STATUS: lambda val: bool(val),
+    RoborockDyadDataProtocol.DRYING_RATE: lambda val: int(val),  # percent
+    RoborockDyadDataProtocol.FLAT_STATUS: lambda val: DyadFlatStatus(val).name,
+    RoborockDyadDataProtocol.POWERWHEEL_DIRECTION: lambda val: DyadPowerwheelDirection(val).name,
+    RoborockDyadDataProtocol.POWERWHEEL_SPEED: lambda val: int(val),
+    RoborockDyadDataProtocol.FEATURE_INFO: lambda val: int(val),
+    RoborockDyadDataProtocol.SELF_CLEAN_PROGRESS: lambda val: int(val),  # percent
+    RoborockDyadDataProtocol.SPRAY_MODE: lambda val: DyadSprayMode(val).name,
+    RoborockDyadDataProtocol.MECHANICAL_ARM: lambda val: bool(val),
+    RoborockDyadDataProtocol.TRIGGER_MODE: lambda val: DyadTriggerMode(val).name,
+    RoborockDyadDataProtocol.SELF_CLEAN_REMINDER: lambda val: bool(val),
+    RoborockDyadDataProtocol.BATTERY_THRESHOLD: lambda val: int(val),
+    RoborockDyadDataProtocol.SELF_CLEAN_CUR_MODE: lambda val: DyadSelfCleanIntensity(val).name,
+    RoborockDyadDataProtocol.SELF_CLEAN_CUR_TEMP: lambda val: DyadSelfCleanWaterTemp(val).name,
+    RoborockDyadDataProtocol.DRY_CUR_MODE: lambda val: DyadDryingMode(val).name,
+    RoborockDyadDataProtocol.SCHEDULE_TASK: _decode_dyad_schedule,
     RoborockDyadDataProtocol.SND_STATE: lambda val: DyadSndState.from_dict(val),
     RoborockDyadDataProtocol.PRODUCT_INFO: lambda val: DyadProductInfo.from_dict(val),
 }
@@ -245,6 +296,17 @@ def convert_zeo_value(protocol_value: RoborockZeoProtocol, value: Any) -> Any:
     return None
 
 
+def _diagnostic_value(value: Any) -> Any:
+    """Convert a decoded value to plain data for diagnostics."""
+    if isinstance(value, RoborockBase):
+        return value.as_dict()
+    if isinstance(value, list):
+        return [_diagnostic_value(item) for item in value]
+    if isinstance(value, time):
+        return value.isoformat()
+    return value
+
+
 _DYAD_PROTOCOL_VALUES = frozenset(protocol.value for protocol in RoborockDyadDataProtocol)
 _ZEO_PROTOCOL_VALUES = frozenset(protocol.value for protocol in RoborockZeoProtocol)
 
@@ -278,6 +340,10 @@ class A01Api(Trait, TraitUpdateListener, Generic[_P]):
         reported yet is absent from the dictionary.
         """
         return dict(self._values)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the latest known state as plain data for diagnostics."""
+        return {protocol.name: _diagnostic_value(value) for protocol, value in self._values.items()}
 
     @property
     def last_message_time(self) -> datetime | None:
@@ -386,6 +452,28 @@ class DyadApi(A01Api[RoborockDyadDataProtocol]):
         """Set a value for a specific protocol on the device."""
         params = {protocol: value}
         return await send_decoded_command(self._channel, params)
+
+    async def start_drying(self) -> None:
+        """Start drying with the drying mode currently set on the device.
+
+        The app sends the same command for fast and silent drying on the F25 Ultra.
+        """
+        await send_decoded_command(
+            self._channel,
+            {RoborockDyadDataProtocol.START: 1, RoborockDyadDataProtocol.WARM_LEVEL: 1},
+        )
+
+    async def stop_drying(self) -> None:
+        """Stop a running drying cycle."""
+        await send_decoded_command(self._channel, {RoborockDyadDataProtocol.START: 0})
+
+    async def reset_filter(self) -> None:
+        """Reset the filter usage counter."""
+        await send_decoded_command(self._channel, {RoborockDyadDataProtocol.MESH_RESET: 1})
+
+    async def reset_brush(self) -> None:
+        """Reset the brush roller usage counter."""
+        await send_decoded_command(self._channel, {RoborockDyadDataProtocol.BRUSH_RESET: 1})
 
     async def add_listener(self, callback: Callable[[dict[RoborockDyadDataProtocol, Any]], None]) -> Callable[[], None]:
         """Listen for state the device pushes on its own.
@@ -610,11 +698,11 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
 
 
 def _parse_device_status(device_status: dict | None) -> dict[int, Any] | None:
-    """Normalize the cloud home data status snapshot to integer datapoint codes."""
+    """Normalize the cloud home data status snapshot to integer datapoint codes and decoded values."""
     if not device_status:
         return None
     try:
-        return {int(code): value for code, value in device_status.items()}
+        return {int(code): decode_datapoint_value(value) for code, value in device_status.items()}
     except (TypeError, ValueError):
         _LOGGER.debug("Ignoring malformed device status snapshot: %s", device_status)
         return None

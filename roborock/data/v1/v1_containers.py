@@ -1,5 +1,6 @@
 import datetime
 import logging
+import warnings
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -26,6 +27,7 @@ from .v1_code_mappings import (
     DustBagStatus,
     RoborockChargeStatus,
     RoborockCleanType,
+    RoborockDockDustCollectionFrequencyCode,
     RoborockDockDustCollectionModeCode,
     RoborockDockErrorCode,
     RoborockDockState,
@@ -71,6 +73,39 @@ class StatusField(FieldNameBase):
     CLEAN_PERCENT = "clean_percent"
     DOCK_ERROR_STATUS = "dock_error_status"
     RDT = "rdt"
+
+
+def get_dock_state(
+    state: RoborockStateCode | int | None,
+    battery: int | None,
+    charge_status: RoborockChargeStatus | int | None = None,
+    *,
+    is_supported_valley_electricity: bool = False,
+) -> RoborockDockState:
+    """Return the dock state, accounting for off-peak charging support."""
+    if state is None or state == RoborockStateCode.unknown:
+        return RoborockDockState.unknown
+
+    # 6. DUSTING
+    if state == RoborockStateCode.emptying_the_bin:
+        return RoborockDockState.dusting
+
+    # 5. FULL
+    if state == RoborockStateCode.charging_complete or (state == RoborockStateCode.charging and battery == 100):
+        return RoborockDockState.full
+
+    # 3 & 4. CHARGING and CHARGE_WAITING
+    if state == RoborockStateCode.charging:
+        if is_supported_valley_electricity and charge_status == RoborockChargeStatus.charge_waiting:
+            return RoborockDockState.off_peak_waiting
+        return RoborockDockState.charging
+
+    # 2. RECHARGING
+    if state in (RoborockStateCode.returning_home, RoborockStateCode.docking):
+        return RoborockDockState.returning
+
+    # 1. IDLE (Not on dock, or doing something else)
+    return RoborockDockState.idle
 
 
 @dataclass
@@ -219,44 +254,52 @@ class StatusV2(RoborockBase):
     def dock_state(self) -> RoborockDockState:
         """A synthesized, high-level dock state reflecting the UI's display.
 
-        This property simplifies integration by handling the complex logic
-        of checking state, charge_status, and battery level simultaneously. It handles
-        newer off-peak charging logic seamlessly while maintaining backwards compatibility
-        with older devices.
+        .. deprecated::
+            Use StatusTrait.dock_state or get_dock_state instead.
         """
-        if self.state is None or self.state == RoborockStateCode.unknown:
-            return RoborockDockState.unknown
+        warnings.warn(
+            "StatusV2.dock_state is deprecated and will be removed in a future release. "
+            "Use StatusTrait.dock_state or get_dock_state instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return get_dock_state(
+            state=self.state,
+            battery=self.battery,
+            charge_status=self.charge_status,
+            is_supported_valley_electricity=True,
+        )
 
-        # 6. DUSTING
-        if self.state == RoborockStateCode.emptying_the_bin:
-            return RoborockDockState.dusting
-
-        # 5. FULL
-        if self.state == RoborockStateCode.charging_complete or (
-            self.state == RoborockStateCode.charging and self.battery == 100
-        ):
-            return RoborockDockState.full
-
-        # 3 & 4. CHARGING and CHARGE_WAITING
-        if self.state == RoborockStateCode.charging:
-            if self.charge_status == RoborockChargeStatus.charge_waiting:
-                return RoborockDockState.off_peak_waiting
-            return RoborockDockState.charging
-
-        # 2. RECHARGING
-        if self.state in (RoborockStateCode.returning_home, RoborockStateCode.docking):
-            return RoborockDockState.returning
-
-        # 1. IDLE (Not on dock, or doing something else)
-        return RoborockDockState.idle
+    @property
+    def is_battery_charging(self) -> bool:
+        """Return whether the battery is actively charging."""
+        return self.dock_state == RoborockDockState.charging
 
     def __repr__(self) -> str:
         return _attr_repr(self)
 
 
 @dataclass
+class DnDTimerActions(RoborockBase):
+    """Optional actions applied while DND is active, as reported by `get_dnd_timer`."""
+
+    resume: bool | None = None
+    """True when the disable auto top up option is enabled for DND."""
+    vol: bool | None = None
+    """True when the quieten voice alerts option is enabled for DND."""
+    led: bool | None = None
+    """True when the dim indicator lights option is enabled for DND."""
+    dust: bool | None = None
+    """True when the disable auto emptying option is enabled for DND."""
+    dry: bool | None = None
+    """True when the disable auto drying option is enabled for DND."""
+
+
+@dataclass
 class DnDTimer(RoborockBaseTimer):
     """DnDTimer"""
+
+    actions: DnDTimerActions | None = None
 
 
 @dataclass
@@ -318,6 +361,7 @@ class CleanRecord(RoborockBase):
         return _attr_repr(self)
 
 
+@dataclass(repr=False)
 class CleanSummaryWithDetail(CleanSummary):
     """CleanSummary with the last CleanRecord included."""
 
@@ -331,13 +375,15 @@ class ConsumableField(FieldNameBase):
     to understand if a feature is supported by the device using `is_field_supported`.
 
     The enum values are names of fields in the `Consumable` class. Each field is
-    annotated with `dps` metadata to map the field to a `RoborockDataProtocol`
-    value used to check support against the product schema.
+    annotated with `dps` metadata (checked against the product schema) or
+    `dock_feature` metadata (checked against `RoborockDockFeatures`).
     """
 
     MAIN_BRUSH_WORK_TIME = "main_brush_work_time"
     SIDE_BRUSH_WORK_TIME = "side_brush_work_time"
     FILTER_WORK_TIME = "filter_work_time"
+    STRAINER_WORK_TIME = "strainer_work_times"
+    CLEANING_BRUSH_WORK_TIME = "cleaning_brush_work_times"
 
 
 @dataclass
@@ -347,9 +393,11 @@ class Consumable(RoborockBase):
     filter_work_time: int | None = field(default=None, metadata={"dps": RoborockDataProtocol.FILTER_WORK_TIME})
     filter_element_work_time: int | None = None
     sensor_dirty_time: int | None = None
-    strainer_work_times: int | None = None
+    strainer_work_times: int | None = field(default=None, metadata={"dock_feature": "is_strainer_supported"})
     dust_collection_work_times: int | None = None
-    cleaning_brush_work_times: int | None = None
+    cleaning_brush_work_times: int | None = field(
+        default=None, metadata={"dock_feature": "is_cleaning_brush_supported"}
+    )
     moproller_work_time: int | None = None
 
     @property
@@ -406,7 +454,7 @@ class MultiMapsListRoom(RoborockBase):
     @property
     def named_room_mapping(self) -> NamedRoomMapping | None:
         """Returns a NamedRoomMapping object if valid."""
-        if self.id is None or self.iot_name_id is None:
+        if self.id is None or not self.iot_name_id:
             return None
         return NamedRoomMapping(
             segment_id=self.id,
@@ -460,13 +508,92 @@ class SmartWashParams(RoborockBase):
 
 
 @dataclass
+class MopDryerProfile(RoborockBase):
+    """Dryer parameters for one state of the auto mop-drying setting."""
+
+    cliff_on: int | None = None
+    cliff_off: int | None = None
+    count: int | None = None
+    dry_time: int | None = None
+    """Drying duration in seconds. Only present in the ``on`` profile."""
+    dry_heating_film_time: int | None = None
+    """Heating element run time in seconds. Only present in the ``on`` profile."""
+
+
+@dataclass
+class MopDryerSetting(RoborockBase):
+    """Auto mop-drying setting, as returned by APP_GET_DRYER_SETTING."""
+
+    status: int | None = None
+    on: MopDryerProfile | None = None
+    off: MopDryerProfile | None = None
+
+
+@dataclass
 class DustCollectionMode(RoborockBase):
     mode: RoborockDockDustCollectionModeCode | None = None
 
 
 @dataclass
+class DustCollectionFrequency(RoborockBase):
+    """Automatic dust collection frequency, as returned by GET_DUST_COLLECTION_SWITCH_STATUS."""
+
+    status: RoborockDockDustCollectionFrequencyCode | None = None
+
+
+@dataclass
 class WashTowelMode(RoborockBase):
     wash_mode: WashTowelModes | None = None
+
+
+SEQ_TYPE_CLEAN_THEN_MOP = 1
+
+
+@dataclass
+class SegmentCleanMode(RoborockBase):
+    """A single room's clean mode override, as reported by the device.
+
+    `fan_power` / `water_box_mode` / `mop_mode` / `seq_type` are kept as raw
+    `int | None` wire codes rather than typed enums, matching `StatusV2`, so
+    model-specific values (e.g. water-slide codes like 222) round-trip
+    losslessly even for codes this library doesn't otherwise model.
+
+    `mop_power` and `custom_water_box_distance` are only reported by some
+    models (roller-mop / custom-water-flow devices); they are `None` on
+    models that don't report them.
+    """
+
+    segment: int
+    fan_power: int | None = None
+    water_box_mode: int | None = None
+    mop_mode: int | None = None
+    repeat: int | None = None
+    seq_type: int | None = None
+    mop_power: int | None = None
+    custom_water_box_distance: int | None = None
+
+    @property
+    def clean_then_mop(self) -> bool | None:
+        """Whether this room is vacuumed fully before it is mopped.
+
+        `None` means the device did not report a sequence type for this
+        room's override.
+        """
+        if self.seq_type is None:
+            return None
+        return self.seq_type == SEQ_TYPE_CLEAN_THEN_MOP
+
+
+@dataclass
+class CustomizeCleanModes(RoborockBase):
+    """Collection of per-room clean mode overrides."""
+
+    modes: list[SegmentCleanMode] | None = None
+
+    @property
+    def by_segment(self) -> dict[int, SegmentCleanMode]:
+        """Index the overrides by segment id."""
+        return {mode.segment: mode for mode in self.modes or []}
 
 
 @dataclass
@@ -514,3 +641,10 @@ class FlowLedStatus(RoborockBase):
 @dataclass
 class LedStatus(RoborockBase):
     status: int = 0
+
+
+@dataclass
+class CollisionAvoidStatus(RoborockBase):
+    """Collision avoidance setting, as returned by GET_COLLISION_AVOID_STATUS."""
+
+    status: int | None = None

@@ -13,6 +13,8 @@ from roborock.data.b01_q7 import (
     CleanRecordList,
     CleanRepeatMapping,
     DustCollectionStateMapping,
+    Q7MapList,
+    Q7RoborockPoint,
     SCWindMapping,
     StationStateMapping,
     WorkStatusMapping,
@@ -40,6 +42,36 @@ from roborock.data.code_mappings import completed_warnings
 def test_work_status_mapping(code: int, expected: WorkStatusMapping) -> None:
     """Test every Q7 work status handled by the official app bundle."""
     assert WorkStatusMapping.from_code(code) is expected
+
+
+@pytest.mark.parametrize(
+    ("code", "expected", "display_name"),
+    [
+        (511, B01Fault.F_511, "docking_error"),
+        (512, B01Fault.F_512, "docking_error"),
+        (513, B01Fault.F_513, "robot_trapped"),
+        (514, B01Fault.F_514, "robot_trapped"),
+        (502, B01Fault.F_502, "low_battery"),
+        (518, B01Fault.F_518, "low_battery"),
+        (568, B01Fault.F_568, "main_wheels_entangled"),
+        (569, B01Fault.F_569, "main_wheels_entangled"),
+        (570, B01Fault.F_570, "main_brush_entangled"),
+        (572, B01Fault.F_572, "main_brush_entangled"),
+        (2007, B01Fault.F_2007, "cannot_reach_target"),
+        (2012, B01Fault.F_2012, "cannot_reach_target"),
+    ],
+)
+def test_b01props_fault_codes_sharing_a_name(code: int, expected: B01Fault, display_name: str) -> None:
+    """Faults that share a user-facing name each keep their own code."""
+    deserialized = B01Props.from_dict({"fault": code})
+    assert deserialized.fault is expected
+    assert deserialized.fault.code == code
+    assert deserialized.fault.display_name == display_name
+    assert deserialized.fault_name == display_name
+    keys = B01Fault.keys()
+    assert keys.count(display_name) == 1
+    if expected.value != display_name:
+        assert expected.value not in keys
 
 
 def test_b01props_deserialization():
@@ -277,3 +309,34 @@ def test_b01_q7_clean_record_list_parses_detail_fields():
     assert detail.record_faultcode == 0
     assert detail.record_dust_num == 0
     assert detail.clean_current_map == 0
+
+
+@pytest.mark.parametrize(
+    ("world", "common"),
+    [
+        ((0.0, 0.0), (25500, 25500)),
+        ((-0.258, 0.025), (25242, 25525)),
+        ((3.5, -3.2), (29000, 22300)),
+    ],
+)
+def test_q7_roborock_point_conversion(world: tuple[float, float], common: tuple[int, int]) -> None:
+    """Test Q7 world meters convert to the common Roborock millimetre space and back."""
+    point = Q7RoborockPoint.from_world(*world)
+
+    assert (point.x, point.y) == common
+    assert point.to_world() == pytest.approx(world, abs=0.001)
+
+
+def test_q7_map_list_names() -> None:
+    """Test map list entries keep the user-visible map name."""
+    map_list = Q7MapList.from_dict(
+        {
+            "map_list": [
+                {"name": "Home", "id": 1791875181, "cur": True},
+                {"name": "Temporary map", "id": 0, "cur": False},
+            ]
+        }
+    )
+
+    assert [entry.name for entry in map_list.map_list] == ["Home", "Temporary map"]
+    assert map_list.current_map_id == 1791875181

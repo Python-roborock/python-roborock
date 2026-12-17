@@ -12,6 +12,7 @@ This document provides comprehensive documentation for each `DeviceFeature` in t
 - [Robot Features (Array-based)](#robot-features-array-based)
 - [Model-Specific Features](#model-specific-features)
 - [Product Features](#product-features)
+- [Dock Features](#dock-features)
 
 ---
 
@@ -200,8 +201,8 @@ An array of integer feature IDs. Feature is supported if ID is present in the ar
 ### is_dust_collection_setting_supported
 **Bit Mask:** `33554432` (bit 25)
 **Feature:** Dust Collection Settings
-**Description:** Options for auto-empty dock dust collection frequency and duration.
-**Impact:** Configure when and how aggressively the dock empties the dustbin.
+**Description:** The app loads and shows the dock's dust collection mode (`get_dust_collection_mode`) only with this feature. The auto-empty frequency and manual dust collection do not depend on it.
+**Impact:** Gates `DustCollectionModeTrait`, together with `is_collect_dust_mode_supported` and a collecting dock.
 
 ---
 
@@ -607,6 +608,15 @@ These features are encoded in the last 8 characters of the `new_feature_info_str
 
 These features are encoded as individual bits in the `new_feature_info_str` hex string.
 
+Bit 6 and bits 121-169 follow the `NewFeatureStr` names in the newest Roborock app plugins, without a trailing `Supported` (`SmartWaterSupported` becomes `SMART_WATER`). Where the app adds conditions the library cannot check, such as the account region, the field reports the firmware bit alone and the description says so.
+
+### is_support_silent_ota_supported
+**Bit Index:** 6
+**Feature:** Silent OTA
+**Description:** Silent over-the-air firmware updates.
+
+---
+
 ### is_two_key_real_time_video_supported
 **Bit Index:** 32
 **Feature:** Two-Key Real-Time Video
@@ -682,7 +692,7 @@ These features are encoded as individual bits in the `new_feature_info_str` hex 
 ### is_hot_wash_towel_supported
 **Bit Index:** 41
 **Feature:** Hot Water Mop Washing
-**Description:** Dock uses hot water to wash mop pads.
+**Description:** Dock uses hot water to wash mop pads. The robot firmware reports this, so it does not account for the dock: a Shell E dock cannot wash with hot water.
 **Impact:** Better mop cleaning and sanitization.
 
 ---
@@ -762,8 +772,8 @@ These features are encoded as individual bits in the `new_feature_info_str` hex 
 ### is_auto_collection_2_supported
 **Bit Index:** 53
 **Feature:** Auto-Empty 2.0
-**Description:** Second generation auto-empty dock system.
-**Impact:** Improved dustbin emptying with better suction and reliability.
+**Description:** Second generation auto-empty dock system. With this feature the app offers an auto-empty frequency (off, balanced, high); without it, collecting docks only have an auto-empty on/off switch.
+**Impact:** `DustCollectionTrait.frequency_options` includes `high` only with this feature.
 
 ---
 
@@ -1223,9 +1233,324 @@ These features are encoded as individual bits in the `new_feature_info_str` hex 
 
 ---
 
+### is_product_experience_improvement_supported
+**Bit Index:** 121
+**Feature:** Product Experience Improvement
+**Description:** The robot supports the app's product experience improvement setting.
+
+---
+
+### is_floor_plan_map_supported
+**Bit Index:** 122
+**Feature:** Floor Plan Map
+**Description:** Floor plan view of the map.
+
+---
+
+### is_invasion_detection_supported
+**Bit Index:** 125
+**Feature:** Invasion Detection
+**Description:** Intrusion detection (app name `InvasionDetection`).
+
+---
+
+### is_roller_mop_supported
+**Bit Index:** 128
+**Feature:** Roller Mop
+**Description:** The robot has a roller mop. This bit also enables `is_clean_route_setting_supported`, `is_support_water_mode` and `is_customized_clean_supported`, and together with bit 166 it enables `is_smart_water_supported`.
+
+---
+
+### is_change_mop_supported
+**Bit Index:** 129
+**Feature:** Change Mop
+**Description:** Mop changing at the dock. The app reads the bit alone for `isChangeMopMachine` and also requires a Shell4S or Shell4SA dock for `isSupportChangeMop`.
+
+---
+
+### is_forbid_pure_mop_supported
+**Bit Index:** 130
+**Feature:** Forbid Pure Mop
+**Description:** The app hides the mop-only cleaning mode (`isPureMopForbidden`).
+
+---
+
+### is_dynamic_obstacle_supplementary_clean_supported
+**Bit Index:** 131
+**Feature:** Dynamic Obstacle Supplementary Clean
+**Description:** Supplementary cleaning of areas that moving obstacles blocked.
+
+---
+
+### is_zone_replenish_clean_supported
+**Bit Index:** 132
+**Feature:** Zone Replenish Clean
+**Description:** Zone replenish cleaning. The app also checks the account region.
+
+---
+
+### is_exhibition_for_dance_and_pick_supported
+**Bit Index:** 133
+**Feature:** Exhibition Dance and Pick
+**Description:** Exhibition mode with dance and pick-up demonstrations (`isSupportDanceAndPick`).
+
+---
+
+### is_dock_independent_mop_wash_supported
+**Bit Index:** 134
+**Feature:** Dock Independent Mop Wash
+**Description:** Mop washing at the dock as its own action.
+
+---
+
+### is_intelligent_object_search_supported
+**Bit Index:** 135
+**Feature:** Intelligent Object Search
+**Description:** Object search (`isSupportObjectSearch`).
+
+---
+
+### is_stair_door_sill_supported
+**Bit Index:** 136
+**Feature:** Stair Door Sill
+**Description:** Stair-type door sills.
+
+---
+
+### is_no_mop_avoid_stroll_supported
+**Bit Index:** 137
+**Feature:** No Mop Avoid Stroll
+**Description:** App name `NoMopAvoidStroll` (`isSupportNoMopAvoidStroll`).
+
+---
+
+### is_curtain_supported
+**Bit Index:** 138
+**Feature:** Curtain
+**Description:** Curtain handling (`isSupportCurtain`).
+
+---
+
+### is_support_retractable_mop_supported
+**Bit Index:** 139
+**Feature:** Retractable Mop
+**Description:** The robot has a retractable mop.
+
+---
+
+### is_support_multiple_dnd_time_periods_supported
+**Bit Index:** 140
+**Feature:** Multiple Do Not Disturb Periods
+**Description:** More than one Do Not Disturb time period.
+
+---
+
+### is_iot_base_msg_supported
+**Bit Index:** 141
+**Feature:** IoT Base Message
+**Description:** App name `IOTBaseMsg` (`isSupportIotBaseMsg`).
+
+---
+
+### is_vibrate_mop_supported
+**Bit Index:** 142
+**Feature:** Vibrate Mop
+**Description:** Vibrating mop.
+
+---
+
+### is_cancel_one_time_sweep_then_mop_supported
+**Bit Index:** 143
+**Feature:** Cancel One-Time Sweep Then Mop
+**Description:** App name `CancelOneTimeSweepThenMop`. The app plugins have no feature getter for this bit.
+
+---
+
+### is_support_ai_wash_towel_supported
+**Bit Index:** 144
+**Feature:** AI Mop Wash
+**Description:** AI mop washing at the dock (`isAiWashTowelSupported`).
+
+---
+
+### is_show_sewage_box_clean_state_supported
+**Bit Index:** 145
+**Feature:** Dirty Water Tank Clean State
+**Description:** The app shows the cleaning state of the dirty water tank.
+
+---
+
+### is_support_baidu_voice_control_supported
+**Bit Index:** 146
+**Feature:** Baidu Voice Control
+**Description:** Voice control through Baidu.
+
+---
+
+### is_carpet_stair_clean_supported
+**Bit Index:** 147
+**Feature:** Carpet Stair Clean
+**Description:** Cleaning of carpeted stairs.
+
+---
+
+### is_support_wash_phase_pumping_supported
+**Bit Index:** 148
+**Feature:** Wash Phase Pumping
+**Description:** Water pumping during the mop wash phase. Also true for BerylLite and CoralProSAw, as in the app.
+
+---
+
+### is_support_download_voice_ota_url_supported
+**Bit Index:** 149
+**Feature:** Voice Pack OTA URL
+**Description:** Voice packs downloaded from an OTA URL (`isDownLoadVoiceOTAUrlSupported`).
+
+---
+
+### is_support_only_smart_wash_towel_supported
+**Bit Index:** 150
+**Feature:** Only Smart Mop Wash
+**Description:** The app offers only the smart mop wash mode (`isOnlySmartWashTowelSupported`).
+
+---
+
+### is_support_app_backup_and_restore_supported
+**Bit Index:** 151
+**Feature:** App Backup and Restore
+**Description:** Backup and restore of robot settings from the app. The app also checks AES encryption support (`isSupportAESEncrypt`) before it offers this.
+
+---
+
+### is_patrol_photo_storage_optimization_supported
+**Bit Index:** 152
+**Feature:** Patrol Photo Storage Optimization
+**Description:** Optimized storage of patrol photos.
+
+---
+
+### is_support_clean_before_dust_collection_supported
+**Bit Index:** 153
+**Feature:** Clean Before Dust Collection
+**Description:** App name `SupportCleanBeforeDustCollection` (`isCleanBeforeDustCollectionSupported`).
+
+---
+
+### is_zone_replenish_clean_switch_supported
+**Bit Index:** 154
+**Feature:** Zone Replenish Clean Switch
+**Description:** A switch for zone replenish cleaning. The app also checks the account region.
+
+---
+
+### is_pet_album_supported
+**Bit Index:** 155
+**Feature:** Pet Album
+**Description:** Album of pet photos.
+
+---
+
+### is_door_sill_mat_supported
+**Bit Index:** 156
+**Feature:** Door Sill Mat
+**Description:** Door sill mats.
+
+---
+
+### is_timer_interval_days_and_temp_off_supported
+**Bit Index:** 158
+**Feature:** Timer Interval Days and Temporary Off
+**Description:** Timers that repeat every few days and can be turned off temporarily.
+
+---
+
+### is_no_arm_right_brush_stretch_supported
+**Bit Index:** 160
+**Feature:** No Arm Right Brush Stretch
+**Description:** App name `NoArmRightBrushStretch`. The app plugins have no feature getter for this bit.
+
+---
+
+### is_multi_skip_clean_supported
+**Bit Index:** 161
+**Feature:** Multi Skip Clean
+**Description:** App name `MultiSkipClean` (`isSupportMultiSkipClean`).
+
+---
+
+### is_replenish_zone_edit_supported
+**Bit Index:** 164
+**Feature:** Replenish Zone Edit
+**Description:** Editing of replenish zones (`isSupportReplenishZone`).
+
+---
+
+### is_timer_segment_zone_hybrid_supported
+**Bit Index:** 165
+**Feature:** Timer Segment and Zone Hybrid
+**Description:** Timers that combine rooms and zones.
+
+---
+
+### is_smart_water_supported
+**Bit Index:** 166
+**Feature:** Smart Mop Water
+**Description:** Smart mop water for roller mops. True only when the robot also reports a roller mop (bit 128, `is_roller_mop_supported`).
+
+---
+
+### is_firmware_cloud_backup_privacy_supported
+**Bit Index:** 167
+**Feature:** Firmware Cloud Backup Privacy
+**Description:** App name `FirmwareCloudBackupPrivacy`. The app plugins have no feature getter for this bit.
+
+---
+
+### is_sound_record_supported
+**Bit Index:** 168
+**Feature:** Sound Record
+**Description:** Sound recording.
+
+---
+
+### is_swing_arm_wheel_control_supported
+**Bit Index:** 169
+**Feature:** Swing Arm Wheel Control
+**Description:** Control of the swing arm wheels.
+
+---
+
 ## Robot Features (Array-based)
 
 These features are checked by verifying if the feature ID exists in the `feature_info` array.
+
+### is_fds_endpoint_supported
+**Feature ID:** 111
+**Feature:** FDS Endpoint
+**Description:** App name `isSupportFDSEndPoint`.
+
+---
+
+### is_auto_split_segments_supported
+**Feature ID:** 112
+**Feature:** Automatic Room Splitting
+**Description:** Automatic splitting of the map into rooms.
+
+---
+
+### is_order_segment_clean_supported
+**Feature ID:** 114
+**Feature:** Ordered Room Cleaning
+**Description:** Rooms are cleaned in a set order.
+
+---
+
+### is_map_segment_supported
+**Feature ID:** 116
+**Feature:** Map Segments
+**Description:** The map is split into rooms. True for every model except RubySC and RubyPlus, which need feature ID 116. Also true when the model is unknown.
+
+---
 
 ### is_led_status_switch_supported
 **Feature ID:** 119
@@ -1362,8 +1687,8 @@ These features are enabled/disabled based on specific device model whitelists or
 ### is_collect_dust_mode_supported
 **Model Blacklist:** PEARL (all except PEARL)
 **Feature:** Dust Collection Mode
-**Description:** Auto-empty dock dust collection.
-**Impact:** Automatic dustbin emptying at dock.
+**Description:** Auto-empty dock dust collection mode. The app shows the dock's dust collection mode page only with this feature and a collecting dock. The auto-empty frequency and manual dust collection do not depend on it.
+**Impact:** Gates `DustCollectionModeTrait`, together with `is_dust_collection_setting_supported` and a collecting dock.
 
 ---
 
@@ -1373,6 +1698,7 @@ These features are determined by hardware capabilities and product variant.
 
 ### is_support_water_mode
 **Product Features:** MOP_ELECTRONIC_MODULE, MOP_SHAKE_MODULE, MOP_SPIN_MODULE
+**Also enabled by:** `is_roller_mop_supported` (roller-mop models have no mop module product feature)
 **Feature:** Water Mode Control
 **Description:** Electronic control over water flow for mopping.
 **Impact:** Adjustable water flow rates for different floor wetness.
@@ -1413,6 +1739,7 @@ These features are determined by hardware capabilities and product variant.
 
 ### is_clean_route_setting_supported
 **Product Features:** MOP_SHAKE_MODULE, MOP_SPIN_MODULE
+**Also enabled by:** `is_shake_mop_set_supported`, `is_roller_mop_supported`
 **Feature:** Clean Route Settings
 **Description:** Configure cleaning route patterns.
 **Impact:** Choose between different cleaning patterns (zigzag, edge-first, etc.).
@@ -1429,6 +1756,62 @@ These features are determined by hardware capabilities and product variant.
 
 ### is_customized_clean_supported
 **Product Features:** MOP_SHAKE_MODULE, MOP_SPIN_MODULE
+**Also enabled by:** `is_roller_mop_supported`
 **Feature:** Customized Clean Settings
 **Description:** Advanced customization for mop-equipped models.
 **Impact:** Detailed control over mopping parameters.
+
+---
+
+## Dock Features
+
+Dock capabilities are not part of `DeviceFeatures`. `RoborockDockFeatures.from_dock_type(dock_type, has_am)` derives
+them from two status values:
+
+- `Status.dock_type` (`RoborockDockTypeCode`): the dock family. Unknown codes fall back to `unknown`, which counts as
+  no dock.
+- `Status.has_am` (`(dss & 3) == 2`): whether the dock is the "A"/"AM" variant. The app lists these variants under
+  their own names (for example Shell 2SA, O5AM, K1SProA), but they report the same `dock_type` code as the base dock.
+
+Some codes have two member names. `type_27_dock` and `type_49_dock` are the original names and stay the canonical
+ones; `shell_4_dock` (27) and `f1rs_dock` (49) are aliases with the app's dock names.
+
+| Code | Member | App dock names |
+|---|---|---|
+| 27 | `type_27_dock` (alias `shell_4_dock`) | Shell4, Shell4A |
+| 48 | `f1rc_dock` | F1RC, F1RCA |
+| 49 | `type_49_dock` (alias `f1rs_dock`) | F1RS, F1RSA |
+| 50 | `f2rs_dock` | F2RS, F2RSA |
+
+The table lists the codes that are new or whose member name differs from the app's dock name. Every other member name
+follows the app's dock name (for example `shell_3s_dock` is Shell 3S / Shell 3SA).
+
+Dock types: `has_dock`, `is_pure_collect`, `is_pure_wash`, `is_collect_wash`, `is_collect_wash_dry` and the derived
+`is_collectable`, `is_washable` and `is_dryable`. Every dock type except no dock (O0, `unknown`), pure collect (O1,
+OC), pure wash (O2) and collect-wash (O3) is a collect, wash and dry dock.
+
+Capabilities that depend on `has_am`:
+
+- `is_clean_fluid_auto_delivery_supported`: several Shell and K1 docks only in the AM variant.
+- `is_clean_carousel_self_clean_supported`: only docks without AM. The F2R dock (43) is not included: the newest app
+  plugins no longer offer carousel self-cleaning for it. Older plugins still did, and earlier library versions
+  reported it as supported.
+- `is_water_updown_drain_supported`: mostly the AM variant (it has the water drain module).
+- `is_double_serial_communication_supported`: Shell 4RC and Shell 4D only in the AM variant.
+- `is_multi_clean_fluid_supported`: Shell 4S without AM.
+
+Other capabilities depend only on the code:
+
+### is_clean_carousel_supported
+**Docks:** Pearl, Couple, Hera, Shell (except Shell 4R), K1 and F-series docks; none of the O-series docks.
+**Description:** The dock has a carousel (wash tray strainer) that the app shows as a consumable.
+
+### is_strainer_supported
+**Also enabled by:** `is_clean_carousel_supported`, `is_only_x_series`
+**Docks:** Carousel docks and O-series docks; not Shell 4R.
+**Description:** The dock has a wash tray strainer. It gates `Consumable.strainer_work_times`.
+
+### is_special_support_wash_temp
+**Docks:** Shell 2E Lite
+**Description:** Dock part of the app's check of the same name. The app also checks the product: it is true for every
+product except PearlEPro, which needs a Shell 2E Lite dock.

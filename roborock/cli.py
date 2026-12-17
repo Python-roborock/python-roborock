@@ -32,9 +32,9 @@ import logging
 import sys
 import threading
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TextIO, cast
 
 try:
     import click
@@ -50,19 +50,20 @@ except ImportError as err:
     ) from err
 
 from roborock import RoborockCommand
-from roborock.data import RoborockBase, UserData
+from roborock.data import HomeDataSchedule, RoborockBase, UserData
 from roborock.data.b01_q10.b01_q10_code_mappings import (
     B01_Q10_DP,
     YXCleanType,
     YXDeviceDustCollectionFrequency,
     YXFanLevel,
 )
-from roborock.data.code_mappings import SHORT_MODEL_TO_ENUM
+from roborock.data.code_mappings import SHORT_MODEL_TO_ENUM, RoborockProductNickname
 from roborock.device_features import DeviceFeatures
 from roborock.devices.cache import Cache, CacheData
 from roborock.devices.device import RoborockDevice
-from roborock.devices.device_manager import DeviceManager, UserParams, create_device_manager
+from roborock.devices.device_manager import DeviceManager, DeviceVersion, UserParams, create_device_manager
 from roborock.devices.traits import Trait
+from roborock.devices.traits.b01.q7 import Q7PropertiesApi
 from roborock.devices.traits.b01.q10 import Q10PropertiesApi
 from roborock.devices.traits.b01.q10.vacuum import VacuumTrait
 from roborock.devices.traits.v1 import V1TraitMixin
@@ -70,6 +71,8 @@ from roborock.devices.traits.v1.consumeable import ConsumableAttribute
 from roborock.devices.traits.v1.map_content import MapContentTrait
 from roborock.exceptions import RoborockException, RoborockUnsupportedFeature
 from roborock.protocol import MessageParser
+from roborock.roborock_message import RoborockB01Props
+from roborock.roborock_typing import RoborockB01Q7Methods
 from roborock.web_api import RoborockApiClient
 
 _LOGGER = logging.getLogger(__name__)
@@ -428,6 +431,33 @@ async def execute_scene(ctx, scene_id):
     await client.execute_scene(connection_cache.user_data, scene_id)
 
 
+@click.command()
+@click.option("--device_id", required=True)
+@click.option(
+    "--job-file",
+    required=True,
+    type=click.File("r", encoding="utf-8"),
+    help="JSON file containing the schedule to update.",
+)
+@click.pass_context
+@async_command
+async def update_job(ctx: click.Context, device_id: str, job_file: TextIO) -> None:
+    """Replace a cloud job using a complete schedule JSON file.
+
+    Include all existing settings in the file, including unchanged cleaning parameters.
+    """
+    context: RoborockContext = ctx.obj
+    try:
+        job = HomeDataSchedule.from_dict(json.load(job_file))
+        connection_cache = context.connection_cache()
+        client = RoborockApiClient(connection_cache.email)
+        await client.update_job(connection_cache.user_data, device_id, job)
+    except Exception as err:
+        click.echo(f"Error: {err}", err=True)
+        raise SystemExit(1) from err
+    click.echo(f"Updated job {job.id} for device {device_id}")
+
+
 async def _v1_trait(context: RoborockContext, device_id: str, display_func: Callable[[], V1TraitMixin]) -> Trait:
     device_manager = await context.get_device_manager()
     device = await device_manager.get_device(device_id)
@@ -465,6 +495,44 @@ async def _q10_properties(context: RoborockContext, device_id: str) -> Q10Proper
 async def _q10_vacuum_trait(context: RoborockContext, device_id: str) -> VacuumTrait:
     """Get VacuumTrait from Q10 device."""
     return (await _q10_properties(context, device_id)).vacuum
+
+
+async def _q7_properties(context: RoborockContext, device_id: str) -> Q7PropertiesApi:
+    """Get the B01 Q7 properties API for a device."""
+    device_manager = await context.get_device_manager()
+    device = await device_manager.get_device(device_id)
+    if device.b01_q7_properties is None:
+        raise RoborockUnsupportedFeature("Device does not support B01 Q7 protocol. Is it a Q7?")
+    return device.b01_q7_properties
+
+
+async def _display_q7_status(context: RoborockContext, device_id: str) -> None:
+    """Query and display the current status of a B01 Q7 device.
+
+    Unlike V1 devices, the Q7 reports its state through ``prop.get``: the
+    requested properties come back in a single response, so there is no
+    push stream to wait on as with the Q10.
+    """
+    properties = await _q7_properties(context, device_id)
+    props = await properties.query_values(
+        [
+            RoborockB01Props.STATUS,
+            RoborockB01Props.FAULT,
+            RoborockB01Props.QUANTITY,
+            RoborockB01Props.WORK_MODE,
+            RoborockB01Props.STATION_ACT,
+            RoborockB01Props.CHARGE_STATE,
+            RoborockB01Props.CLEANING_TIME,
+            RoborockB01Props.CLEANING_AREA,
+            RoborockB01Props.WIND,
+            RoborockB01Props.WATER,
+            RoborockB01Props.MODE,
+        ]
+    )
+    if props is None:
+        click.echo("Feature not supported by device")
+        return
+    click.echo(dump_json(props.as_dict()))
 
 
 async def _display_q10_status(context: RoborockContext, device_id: str) -> None:
@@ -529,6 +597,8 @@ async def status(ctx, device_id: str):
         await _display_v1_trait(context, device_id, lambda v1: v1.status)
     elif device.b01_q10_properties is not None:
         await _display_q10_status(context, device_id)
+    elif device.b01_q7_properties is not None:
+        await _display_q7_status(context, device_id)
     else:
         click.echo("Feature not supported by device")
 
@@ -751,6 +821,20 @@ async def reset_consumable(ctx, device_id: str, consumable: str):
 
 @session.command()
 @click.option("--device_id", required=True)
+@click.option("--error_code", type=int, help="Error code to resolve. Defaults to the current dock or robot error.")
+@click.pass_context
+@async_command
+async def resolve_error(ctx, device_id: str, error_code: int | None):
+    """Resolve the current dock or robot error, like "Resolved" in the app."""
+    context: RoborockContext = ctx.obj
+    trait = await _v1_trait(context, device_id, lambda v1: v1.status)
+    await trait.refresh()
+    await trait.resolve_error(error_code)
+    click.echo(f"Dock error: {trait.dock_error_status}, error: {trait.error_code}")
+
+
+@session.command()
+@click.option("--device_id", required=True)
 @click.option("--enabled", type=bool, help="Enable (True) or disable (False) the child lock.")
 @click.pass_context
 @async_command
@@ -961,6 +1045,17 @@ async def command(ctx, cmd, device_id, params):
         click.echo("Command sent successfully; Enable debug logging (-d) to see responses.")
         # Q10 commands don't have a specific time to respond, so wait a bit and log
         await asyncio.sleep(5)
+    elif device.b01_q7_properties is not None:
+        try:
+            method = RoborockB01Q7Methods(cmd)
+        except ValueError as err:
+            raise RoborockException(f"Invalid command {cmd} for B01_Q7 device") from err
+        properties = device.b01_q7_properties
+        result = await properties.send(method, json.loads(params) if params is not None else {})
+        if result:
+            click.echo(dump_json(result))
+        else:
+            click.echo("Command sent successfully; Enable debug logging (-d) to see responses.")
 
 
 @click.command()
@@ -1162,11 +1257,10 @@ async def get_device_info(ctx: click.Context, record: bool, device_info_file: st
                 click.echo(f"    - Skipping duplicate model {model}")
                 continue
 
+            product_nickname = SHORT_MODEL_TO_ENUM.get(model.split(".")[-1])
             current_product_data = {
                 "protocol_version": device.device_info.pv,
-                "product_nickname": device.product.product_nickname.name
-                if device.product.product_nickname
-                else "Unknown",
+                "product_nickname": product_nickname.name if product_nickname else "Unknown",
             }
             if device.v1_properties is not None:
                 try:
@@ -1272,18 +1366,17 @@ def update_docs(data_file: str, output_file: str):
 
     product_features_map = {}
     all_feature_names = set()
+    v1_feature_names = {feature.name for feature in fields(DeviceFeatures) if feature.type is bool}
 
     # Process the combined data to build the feature map
     for model, data in combined_product_data.items():
-        # Reconstruct the DeviceFeatures object from the raw data in the YAML file
-        device_features = DeviceFeatures.from_feature_flags(
-            new_feature_info=data.get("new_feature_info", 0),
-            new_feature_info_str=data.get("new_feature_info_str", ""),
-            feature_info=data.get("feature_info", []),
-            product_nickname=data.get("product_nickname", ""),
-        )
-        features_dict = asdict(device_features)
-
+        nickname_name = data.get("product_nickname")
+        product_nickname = SHORT_MODEL_TO_ENUM.get(model.split(".")[-1], RoborockProductNickname.PEARLPLUS)
+        if nickname_name not in (None, "", "Unknown"):
+            try:
+                product_nickname = RoborockProductNickname[nickname_name]
+            except KeyError as err:
+                raise click.ClickException(f"Unknown product nickname {nickname_name!r} for {model}") from err
         # This dictionary will hold the final data for the markdown table row
         current_product_data = {
             "product_nickname": data.get("product_nickname", ""),
@@ -1292,11 +1385,18 @@ def update_docs(data_file: str, output_file: str):
             "new_feature_info_str": data.get("new_feature_info_str", ""),
         }
 
-        # Populate features from the calculated DeviceFeatures object
-        for feature, is_supported in features_dict.items():
-            all_feature_names.add(feature)
-            if is_supported:
-                current_product_data[feature] = "X"
+        # Treat older catalogue entries without a protocol as V1.
+        if data.get("protocol_version") in (None, "", DeviceVersion.V1):
+            device_features = DeviceFeatures.from_feature_flags(
+                new_feature_info=data.get("new_feature_info", 0),
+                new_feature_info_str=data.get("new_feature_info_str", ""),
+                feature_info=data.get("feature_info", []),
+                product_nickname=product_nickname,
+            )
+            all_feature_names.update(v1_feature_names)
+            for feature in v1_feature_names:
+                if getattr(device_features, feature):
+                    current_product_data[feature] = "X"
 
         supported_codes = data.get("feature_info", [])
         if isinstance(supported_codes, list):
@@ -1352,6 +1452,7 @@ cli.add_command(discover)
 cli.add_command(list_devices)
 cli.add_command(list_scenes)
 cli.add_command(execute_scene)
+cli.add_command(update_job)
 cli.add_command(status)
 cli.add_command(command)
 cli.add_command(parser)
@@ -1369,6 +1470,7 @@ cli.add_command(map_data)
 cli.add_command(q10_position)
 cli.add_command(consumables)
 cli.add_command(reset_consumable)
+cli.add_command(resolve_error)
 cli.add_command(rooms)
 cli.add_command(home)
 cli.add_command(features)
@@ -1678,6 +1780,117 @@ async def q10_set_fan_level(ctx: click.Context, device_id: str, level: str) -> N
         click.echo(f"Fan level set to {fan_level.value}")
     except RoborockUnsupportedFeature:
         click.echo("Device does not support B01 Q10 protocol. Is it a Q10?")
+    except RoborockException as e:
+        click.echo(f"Error: {e}")
+
+
+# --- Q7 session commands ---
+#
+# The Q7 API exposes its cleaning commands directly on Q7PropertiesApi
+# (there is no separate vacuum trait as on the Q10), so these commands call
+# the API methods. There is intentionally no resume or spot command: the
+# library does not map a resume value yet (the app defines an unconfirmed
+# puaseFalse = 3) and no spot clean task type, so a paused clean is
+# restarted with q7-vacuum-start.
+
+
+@session.command()
+@click.option("--device_id", required=True, help="Device ID")
+@click.pass_context
+@async_command
+async def q7_vacuum_start(ctx: click.Context, device_id: str) -> None:
+    """Start vacuum cleaning on Q7 device."""
+    context: RoborockContext = ctx.obj
+    try:
+        properties = await _q7_properties(context, device_id)
+        await properties.start_clean()
+        click.echo("Starting vacuum cleaning...")
+    except RoborockUnsupportedFeature:
+        click.echo("Device does not support B01 Q7 protocol. Is it a Q7?")
+    except RoborockException as e:
+        click.echo(f"Error: {e}")
+
+
+@session.command()
+@click.option("--device_id", required=True, help="Device ID")
+@click.pass_context
+@async_command
+async def q7_vacuum_pause(ctx: click.Context, device_id: str) -> None:
+    """Pause vacuum cleaning on Q7 device."""
+    context: RoborockContext = ctx.obj
+    try:
+        properties = await _q7_properties(context, device_id)
+        await properties.pause_clean()
+        click.echo("Pausing vacuum cleaning...")
+    except RoborockUnsupportedFeature:
+        click.echo("Device does not support B01 Q7 protocol. Is it a Q7?")
+    except RoborockException as e:
+        click.echo(f"Error: {e}")
+
+
+@session.command()
+@click.option("--device_id", required=True, help="Device ID")
+@click.pass_context
+@async_command
+async def q7_vacuum_stop(ctx: click.Context, device_id: str) -> None:
+    """Stop vacuum cleaning on Q7 device."""
+    context: RoborockContext = ctx.obj
+    try:
+        properties = await _q7_properties(context, device_id)
+        await properties.stop_clean()
+        click.echo("Stopping vacuum cleaning...")
+    except RoborockUnsupportedFeature:
+        click.echo("Device does not support B01 Q7 protocol. Is it a Q7?")
+    except RoborockException as e:
+        click.echo(f"Error: {e}")
+
+
+@session.command()
+@click.option("--device_id", required=True, help="Device ID")
+@click.pass_context
+@async_command
+async def q7_vacuum_dock(ctx: click.Context, device_id: str) -> None:
+    """Return vacuum to dock on Q7 device."""
+    context: RoborockContext = ctx.obj
+    try:
+        properties = await _q7_properties(context, device_id)
+        await properties.return_to_dock()
+        click.echo("Returning vacuum to dock...")
+    except RoborockUnsupportedFeature:
+        click.echo("Device does not support B01 Q7 protocol. Is it a Q7?")
+    except RoborockException as e:
+        click.echo(f"Error: {e}")
+
+
+@session.command()
+@click.option("--device_id", required=True, help="Device ID")
+@click.option(
+    "--segments",
+    required=True,
+    help="Comma-separated room/segment ids to clean, e.g. 9,2",
+)
+@click.pass_context
+@async_command
+async def q7_clean_segments(ctx: click.Context, device_id: str, segments: str) -> None:
+    """Start a room / segment clean on a Q7 device.
+
+    Room ids are the segment ids from the device's map rooms.
+    """
+    context: RoborockContext = ctx.obj
+    try:
+        segment_ids = [int(s) for s in segments.split(",") if s.strip()]
+    except ValueError:
+        click.echo("--segments must be comma-separated integers, e.g. 9,2")
+        return
+    if not segment_ids:
+        click.echo("No segment ids provided")
+        return
+    try:
+        properties = await _q7_properties(context, device_id)
+        await properties.clean_segments(segment_ids)
+        click.echo(f"Starting room clean of segments {segment_ids}...")
+    except RoborockUnsupportedFeature:
+        click.echo("Device does not support B01 Q7 protocol. Is it a Q7?")
     except RoborockException as e:
         click.echo(f"Error: {e}")
 

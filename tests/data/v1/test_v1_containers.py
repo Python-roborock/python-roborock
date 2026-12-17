@@ -20,9 +20,11 @@ from roborock.data.v1.v1_containers import (
     AppInitStatus,
     CleanRecord,
     CleanSummary,
+    CleanSummaryWithDetail,
     Consumable,
     DnDTimer,
     StatusV2,
+    get_dock_state,
 )
 from tests.mock_data import (
     CLEAN_RECORD,
@@ -141,36 +143,54 @@ def test_current_map() -> None:
 
 
 @pytest.mark.parametrize(
-    "state, charge_status, battery, expected_dock_state",
+    "state, charge_status, battery, is_supported_valley_electricity, expected_dock_state",
     [
-        (RoborockStateCode.emptying_the_bin, None, 50, RoborockDockState.dusting),
-        (RoborockStateCode.charging_complete, None, 100, RoborockDockState.full),
-        (RoborockStateCode.charging, None, 100, RoborockDockState.full),
-        (RoborockStateCode.charging, RoborockChargeStatus.charging.value, 90, RoborockDockState.charging),
-        (RoborockStateCode.charging, RoborockChargeStatus.charge_waiting.value, 50, RoborockDockState.off_peak_waiting),
-        (RoborockStateCode.charging, None, 50, RoborockDockState.charging),
-        (RoborockStateCode.returning_home, None, 20, RoborockDockState.returning),
-        (RoborockStateCode.docking, None, 15, RoborockDockState.returning),
-        (RoborockStateCode.cleaning, None, 80, RoborockDockState.idle),
-        (RoborockStateCode.paused, None, 80, RoborockDockState.idle),
-        (RoborockStateCode.unknown, None, 100, RoborockDockState.unknown),
-        (None, None, 100, RoborockDockState.unknown),
+        (RoborockStateCode.emptying_the_bin, None, 50, False, RoborockDockState.dusting),
+        (RoborockStateCode.charging_complete, None, 100, False, RoborockDockState.full),
+        (RoborockStateCode.charging, None, 100, False, RoborockDockState.full),
+        (RoborockStateCode.charging, RoborockChargeStatus.charging.value, 90, False, RoborockDockState.charging),
+        (
+            RoborockStateCode.charging,
+            RoborockChargeStatus.charge_waiting.value,
+            50,
+            True,
+            RoborockDockState.off_peak_waiting,
+        ),
+        (RoborockStateCode.charging, RoborockChargeStatus.charge_waiting.value, 50, False, RoborockDockState.charging),
+        (RoborockStateCode.charging, None, 50, False, RoborockDockState.charging),
+        (RoborockStateCode.returning_home, None, 20, False, RoborockDockState.returning),
+        (RoborockStateCode.docking, None, 15, False, RoborockDockState.returning),
+        (RoborockStateCode.cleaning, None, 80, False, RoborockDockState.idle),
+        (RoborockStateCode.paused, None, 80, False, RoborockDockState.idle),
+        (RoborockStateCode.unknown, None, 100, False, RoborockDockState.unknown),
+        (None, None, 100, False, RoborockDockState.unknown),
     ],
 )
-def test_dock_state(
+def test_get_dock_state(
     state: RoborockStateCode | None,
     charge_status: int | None,
     battery: int,
+    is_supported_valley_electricity: bool,
     expected_dock_state: RoborockDockState,
 ) -> None:
-    """Test that dock_state correctly synthesizes UI state."""
-    status = copy.deepcopy(STATUS)
-    status["state"] = state
-    status["charge_status"] = charge_status
-    status["battery"] = battery
+    """Test that get_dock_state correctly synthesizes UI state."""
+    assert (
+        get_dock_state(
+            state=state,
+            battery=battery,
+            charge_status=charge_status,
+            is_supported_valley_electricity=is_supported_valley_electricity,
+        )
+        == expected_dock_state
+    )
 
+
+def test_status_v2_dock_state_deprecated() -> None:
+    """Test that accessing StatusV2.dock_state issues a DeprecationWarning."""
+    status = copy.deepcopy(STATUS)
     s = StatusV2.from_dict(status)
-    assert s.dock_state == expected_dock_state
+    with pytest.deprecated_call():
+        assert s.dock_state == RoborockDockState.full
 
 
 def test_status_v2() -> None:
@@ -245,6 +265,15 @@ def test_clean_summary():
     assert cs.records
     assert len(cs.records) == 2
     assert cs.records[1] == 1672458041
+
+
+def test_clean_summary_with_detail():
+    record = CleanRecord.from_dict(CLEAN_RECORD)
+    summary = CleanSummaryWithDetail(clean_time=74382, records=[1672543330], last_clean_record=record)
+
+    data = summary.as_dict()
+    assert data["lastCleanRecord"]["begin"] == 1672543330
+    assert CleanSummaryWithDetail.from_dict(data) == summary
 
 
 def test_clean_record():
@@ -340,6 +369,28 @@ def test_multi_maps_list_info(snapshot: SnapshotAssertion) -> None:
     deserialized = MultiMapsList.from_dict(data)
     assert isinstance(deserialized, MultiMapsList)
     assert deserialized == snapshot
+
+
+def test_multi_maps_list_rooms_map_skips_rooms_without_iot_name_id() -> None:
+    """Test that room entries with an empty cloud room id are not reported as rooms."""
+    maps_list = MultiMapsList.from_dict(
+        {
+            "map_info": [
+                {
+                    "mapFlag": 0,
+                    "name": "Home",
+                    "rooms": [
+                        {"id": 1, "tag": 2, "iot_name_id": "1000001", "iot_name": "Kitchen"},
+                        {"id": 2, "tag": 3, "iot_name_id": "1000002", "iot_name": "Bedroom"},
+                        {"id": 3, "tag": -1, "iot_name_id": "", "iot_name": "Room"},
+                        {"id": 4, "tag": -1, "iot_name_id": "-1", "iot_name": "Hall"},
+                    ],
+                }
+            ]
+        }
+    )
+    assert maps_list.map_info
+    assert maps_list.map_info[0].rooms_map.keys() == {1, 2, 4}
 
 
 def test_accurate_map_flag() -> None:

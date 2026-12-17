@@ -24,9 +24,7 @@ from tests.conformance.discovery import discover_subclasses, to_pytest_params, w
 # As these enums are remediated, remove them from this baseline.
 KNOWN_ENUMS_MISSING_UNKNOWN = {
     "roborock.data.dyad.dyad_code_mappings.DyadBrushSpeed",
-    "roborock.data.dyad.dyad_code_mappings.DyadCleanMode",
     "roborock.data.dyad.dyad_code_mappings.DyadCleanser",
-    "roborock.data.dyad.dyad_code_mappings.DyadError",
     "roborock.data.dyad.dyad_code_mappings.DyadMode",
     "roborock.data.dyad.dyad_code_mappings.DyadSelfCleanLevel",
     "roborock.data.dyad.dyad_code_mappings.DyadSelfCleanMode",
@@ -37,20 +35,14 @@ KNOWN_ENUMS_MISSING_UNKNOWN = {
     "roborock.data.v1.v1_code_mappings.ClearWaterBoxStatus",
     "roborock.data.v1.v1_code_mappings.DirtyWaterBoxStatus",
     "roborock.data.v1.v1_code_mappings.DustBagStatus",
-    "roborock.data.v1.v1_code_mappings.RoborockCleanType",
-    "roborock.data.v1.v1_code_mappings.RoborockDockErrorCode",
     "roborock.data.v1.v1_code_mappings.RoborockDssCodes",
-    "roborock.data.v1.v1_code_mappings.RoborockErrorCode",
     "roborock.data.v1.v1_code_mappings.RoborockFanPowerCode",
     "roborock.data.v1.v1_code_mappings.RoborockFanSpeedE2",
     "roborock.data.v1.v1_code_mappings.RoborockFanSpeedV1",
     "roborock.data.v1.v1_code_mappings.RoborockFanSpeedV2",
     "roborock.data.v1.v1_code_mappings.RoborockFanSpeedV3",
-    "roborock.data.v1.v1_code_mappings.RoborockFinishReason",
-    "roborock.data.v1.v1_code_mappings.RoborockInCleaning",
     "roborock.data.v1.v1_code_mappings.RoborockMopIntensityCode",
     "roborock.data.v1.v1_code_mappings.RoborockMopIntensityV2",
-    "roborock.data.v1.v1_code_mappings.RoborockStartType",
     "roborock.data.zeo.zeo_code_mappings.ZeoDetergentExpansionType",
     "roborock.data.zeo.zeo_code_mappings.ZeoDetergentType",
     "roborock.data.zeo.zeo_code_mappings.ZeoDirtDetectionStatus",
@@ -134,6 +126,30 @@ def test_roborock_mode_enum_handles_unknown_code(mode_enum_cls: type[RoborockMod
     """RoborockModeEnum subclasses must return None when an unknown code is provided."""
     sentinel = max(member.code for member in mode_enum_cls) + 1 if list(mode_enum_cls) else 99999
     assert mode_enum_cls.from_code_optional(sentinel) is None
+
+
+# Legacy RoborockModeEnum classes whose members still share value strings.
+# As these enums are remediated, remove them from this baseline.
+KNOWN_MODE_ENUMS_WITH_VALUE_ALIASES: set[str] = set()
+
+_VALUE_ALIAS_XFAIL_MARKS = {
+    fqn: pytest.mark.xfail(reason=f"{fqn} has members aliased by value", strict=True)
+    for fqn in KNOWN_MODE_ENUMS_WITH_VALUE_ALIASES
+}
+
+
+@pytest.mark.parametrize("mode_enum_cls", to_pytest_params(_ALL_MODE_ENUMS, marks_by_fqn=_VALUE_ALIAS_XFAIL_MARKS))
+def test_roborock_mode_enum_has_no_value_aliases(mode_enum_cls: type[RoborockModeEnum]) -> None:
+    """Members sharing a value string collapse into one member and lose their own code.
+
+    Modes that need the same user-facing name should use a distinct value and
+    pass the shared name as display_name instead.
+    """
+    aliases = {name: member.name for name, member in mode_enum_cls.__members__.items() if name != member.name}
+    assert not aliases, (
+        f"{mode_enum_cls.__module__}.{mode_enum_cls.__name__} has members aliased by value: {aliases}. "
+        "Give each member a unique value and use display_name for the shared name."
+    )
 
 
 @pytest.mark.parametrize("enum_cls", to_pytest_params(_ALL_CODE_MAPPING_ENUMS))

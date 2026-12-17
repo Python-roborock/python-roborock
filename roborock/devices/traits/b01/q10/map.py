@@ -14,30 +14,36 @@ operations remain on ``MapsTrait``.
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from roborock.data import RoborockBase
-from roborock.data.b01_q10.b01_q10_code_mappings import B01_Q10_DP, YXDeviceState
+from roborock.data.b01_q10.b01_q10_code_mappings import B01_Q10_DP, Q10RestrictionType, YXDeviceState
 from roborock.data.b01_q10.b01_q10_containers import Q10RoborockPoint
 from roborock.devices.traits.common import DpsDataConverter, TraitUpdateListener
 from roborock.exceptions import RoborockException
 from roborock.map.b01_q10_map_parser import (
-    B01Q10MapParserConfig,
     Q10MapPacket,
+    Q10MapPacketKind,
     Q10Point,
     Q10Room,
     Q10TracePacket,
 )
-from roborock.map.b01_q10_overlays import parse_virtual_wall_blob, parse_zone_blob
-from roborock.map.b01_q10_render import Q10MapOverlays, render_q10_map
+from roborock.map.b01_q10_overlays import Q10RestrictedZone, Q10VirtualWall, parse_virtual_wall_blob, parse_zone_blob
+from roborock.map.b01_q10_render import Q10MapOverlays, render_q10_map, resolve_q10_current_room
+from roborock.map.map_parser import MapParserConfig
+from roborock.protocols.b01_q10_protocol import encode_restricted_zones, encode_room_name, encode_virtual_walls
 
 from .command import CommandTrait
 from .common import UpdatableTrait
-from .maps import MapsTrait
 
 _LOGGER = logging.getLogger(__name__)
 _DOCKED_STATES = {YXDeviceState.CHARGING, YXDeviceState.EMPTYING_THE_BIN}
+
+
+def _to_roborock_point(point: tuple[int, int]) -> Q10RoborockPoint:
+    return Q10RoborockPoint.from_vector(*point)
 
 
 @dataclass
@@ -84,23 +90,20 @@ class MapContentTrait(TraitUpdateListener):
     """High-level composed Q10 map view.
 
     The latest map and trace packets are combined with the injected
-    :class:`MapDpsTrait` whenever a source changes. The
-    :class:`MapsTrait` supplies a stored ID only when this trait requests
-    content.
+    :class:`MapDpsTrait` whenever a source changes. Current-map acquisition is
+    independent of the saved-map list.
     """
 
     def __init__(
         self,
         map_dps: MapDpsTrait,
-        maps: MapsTrait,
         command: CommandTrait,
         *,
-        map_parser_config: B01Q10MapParserConfig | None = None,
+        map_parser_config: MapParserConfig | None = None,
     ) -> None:
         TraitUpdateListener.__init__(self, logger=_LOGGER)
-        self._config = map_parser_config or B01Q10MapParserConfig()
+        self._config = map_parser_config or MapParserConfig()
         self._map_dps = map_dps
-        self._maps = maps
         self._command = command
         self._map_packet: Q10MapPacket | None = None
         self._trace_packet: Q10TracePacket | None = None
@@ -132,6 +135,64 @@ class MapContentTrait(TraitUpdateListener):
         return self._trace_packet.points if self._trace_packet else []
 
     @property
+    def restricted_zones(self) -> tuple[Q10RestrictedZone, ...]:
+        """Restrictions reported by the device in common Roborock coordinates."""
+        restrictions: list[Q10RestrictedZone] = []
+        for zone in self._map_dps.overlays.zones:
+            if len(zone.vertices) != 4:
+                continue
+            vertices = (
+                _to_roborock_point(zone.vertices[0]),
+                _to_roborock_point(zone.vertices[1]),
+                _to_roborock_point(zone.vertices[2]),
+                _to_roborock_point(zone.vertices[3]),
+            )
+            restriction_type = Q10RestrictionType(zone.type)
+            restrictions.append(Q10RestrictedZone(restriction_type, vertices))
+        return tuple(restrictions)
+
+    @property
+    def virtual_walls(self) -> tuple[Q10VirtualWall, ...]:
+        """Virtual walls reported by the device in common Roborock coordinates."""
+        walls: list[Q10VirtualWall] = []
+        for wall in self._map_dps.overlays.virtual_walls:
+            if len(wall.vertices) != 2:
+                continue
+            walls.append(
+                Q10VirtualWall(
+                    start=_to_roborock_point(wall.vertices[0]),
+                    end=_to_roborock_point(wall.vertices[1]),
+                )
+            )
+        return tuple(walls)
+
+    async def set_restricted_zones(self, zones: Sequence[Q10RestrictedZone]) -> None:
+        """Replace the complete restricted-zone collection."""
+        payload = encode_restricted_zones(zones)
+        await self._command.send(
+            B01_Q10_DP.COMMON,
+            {str(B01_Q10_DP.RESTRICTED_ZONE.code): payload},
+        )
+
+    async def set_virtual_walls(self, walls: Sequence[Q10VirtualWall]) -> None:
+        """Replace the complete virtual-wall collection."""
+        payload = encode_virtual_walls(walls)
+        await self._command.send(
+            B01_Q10_DP.COMMON,
+            {str(B01_Q10_DP.VIRTUAL_WALL.code): payload},
+        )
+
+    async def set_room_name(self, room_id: int, name: str) -> None:
+        """Set the name of a room in the current map."""
+        if room_id not in {room.id for room in self.rooms}:
+            raise RoborockException(f"Unknown Q10 room ID: {room_id}")
+        payload = encode_room_name(room_id, name)
+        await self._command.send(
+            B01_Q10_DP.COMMON,
+            {str(B01_Q10_DP.RESET_ROOM_NAME.code): payload},
+        )
+
+    @property
     def robot_position(self) -> Q10RoborockPoint | None:
         """Current position in the common Roborock millimetre coordinate space."""
         if self._trace_packet is None or (position := self._trace_packet.robot_position) is None:
@@ -148,20 +209,36 @@ class MapContentTrait(TraitUpdateListener):
         """Current heading for orienting a robot marker on a caller-rendered map."""
         return self._trace_packet.heading if self._trace_packet else None
 
+    @property
+    def current_room(self) -> Q10Room | None:
+        """Room inferred from the latest live robot position and segmented map.
+
+        Returns ``None`` when position or calibration is unavailable, the pose
+        lies outside the map, or nearby room labels are ambiguous.
+        """
+        if self._map_packet is None or self._trace_packet is None:
+            return None
+        return resolve_q10_current_room(self._map_packet, self._trace_packet)
+
     def update_from_map_packet(self, packet: Q10MapPacket) -> None:
         """Store a map-protocol update and render the latest sources."""
+        if packet.kind is not Q10MapPacketKind.CURRENT:
+            raise ValueError(f"Expected a current Q10 map packet, got {packet.kind.value}")
         self._map_packet = packet
         self._render()
         self._notify_update()
 
     def update_from_trace_packet(self, packet: Q10TracePacket) -> None:
         """Store a trace-protocol update and render the latest sources."""
-        self._trace_packet = packet
+        self._trace_packet = None if self._map_dps.robot_at_dock else packet
         self._render()
         self._notify_update()
 
     def _map_dps_updated(self) -> None:
         """Render after the low-level map DPS source changes."""
+        if self._map_dps.robot_at_dock:
+            # A completed path no longer identifies the current pose at dock.
+            self._trace_packet = None
         if self._map_packet is None:
             return
         self._render()
@@ -186,6 +263,7 @@ class MapContentTrait(TraitUpdateListener):
     def as_dict(self, exclude: set[str] | None = None) -> dict[str, Any]:
         """Return the trait data as a dictionary, excluding large binary data."""
         exclude_set = exclude or set()
+        current_room = self.current_room
         data = {
             "rooms": [room.as_dict() for room in self.rooms],
             "path": [point.as_dict() for point in self.path],
@@ -193,6 +271,7 @@ class MapContentTrait(TraitUpdateListener):
                 {"x": position.x, "y": position.y} if (position := self.robot_position) is not None else None
             ),
             "robotHeading": self.robot_heading,
+            "currentRoom": current_room.as_dict() if current_room is not None else None,
         }
         for key in exclude_set:
             data.pop(key, None)

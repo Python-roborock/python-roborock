@@ -5,6 +5,7 @@ from ..code_mappings import RoborockEnum
 
 
 class RoborockFinishReason(RoborockEnum):
+    unknown = -1
     manual_interrupt = 21  # Cleaning interrupted by user
     cleanup_interrupted = 24  # Cleanup interrupted
     manual_interrupt_2 = 21
@@ -49,13 +50,17 @@ class RoborockFinishReason(RoborockEnum):
 
 
 class RoborockInCleaning(RoborockEnum):
+    unknown = -1
     complete = 0
     global_clean_not_complete = 1
     zone_clean_not_complete = 2
     segment_clean_not_complete = 3
+    quick_build_map_not_complete = 4
+    segment_zone_clean_not_complete = 11  # Rooms and zones cleaned in one task
 
 
 class RoborockCleanType(RoborockEnum):
+    unknown = -1
     all_zone = 1
     draw_zone = 2
     select_zone = 3
@@ -70,6 +75,14 @@ class RoborockChargeStatus(RoborockEnum):
     unknown = -1
     charge_waiting = 0
     charging = 1
+
+
+class CollisionAvoidanceMode(RoborockEnum):
+    """Describes the two-level collision avoidance mode."""
+
+    unknown = -1
+    high_coverage = 1
+    less_collision = 2
 
 
 class RoborockDockState(StrEnum):
@@ -119,6 +132,7 @@ class RoborockDockState(StrEnum):
 
 
 class RoborockStartType(RoborockEnum):
+    unknown = -1
     button = 1
     app = 2
     schedule = 3
@@ -188,6 +202,7 @@ class CleanFluidStatus(RoborockDssCodes):
 
 
 class RoborockErrorCode(RoborockEnum):
+    unknown = -1
     none = 0
     lidar_blocked = 1
     bumper_stuck = 2
@@ -298,6 +313,9 @@ class RoborockMopIntensityV2(RoborockMopIntensityCode):
 class RoborockDockErrorCode(RoborockEnum):
     """Describes the error code of the dock."""
 
+    unknown = -1
+    """Error code not recognized by this library."""
+
     ok = 0
     """No error condition."""
 
@@ -342,6 +360,12 @@ class RoborockDockErrorCode(RoborockEnum):
 
 
 class RoborockDockTypeCode(RoborockEnum):
+    """V1 `dock_type` codes.
+
+    The app's "A"/"AM" dock variants (for example Shell 2SA or O5AM) are not separate codes: they report the same
+    code as the base dock, and `Status.has_am` tells them apart.
+    """
+
     unknown = -9999
     o0_dock = 0
     o1_dock = 1
@@ -368,6 +392,7 @@ class RoborockDockTypeCode(RoborockEnum):
     hera_dock = 24
     k1s_pro_dock = 26
     type_27_dock = 27
+    shell_4_dock = 27  # noqa: PIE796  # App name of code 27; alias of type_27_dock.
     k1c_lite_dock = 28
     k1r_dock = 29
     shell_2e_lite_dock = 30
@@ -386,17 +411,39 @@ class RoborockDockTypeCode(RoborockEnum):
     f1s_dock = 44
     o7h_dock = 45
     f1c_dock = 46
+    f1rc_dock = 48
+    type_49_dock = 49
+    f1rs_dock = 49  # noqa: PIE796  # App name of code 49; alias of type_49_dock.
+    f2rs_dock = 50
 
 
 class RoborockDockDustCollectionModeCode(RoborockEnum):
-    """Describes the dust collection mode of the vacuum cleaner."""
+    """Describes the dust collection mode of the vacuum cleaner.
 
-    # TODO: Get the correct values for various different docks
+    Codes follow the Roborock app: 0 smart, 1 quick (``light``), 2 daily (``balanced``),
+    3 strong, 4 max. The app offers every mode except ``strong``, which is kept so that
+    reading it does not fail.
+    """
+
     unknown = -9999
     smart = 0
     light = 1
     balanced = 2
+    strong = 3
     max = 4
+
+
+class RoborockDockDustCollectionFrequencyCode(RoborockEnum):
+    """Describes how often the dock empties the dustbin automatically (app: auto-empty frequency).
+
+    Devices without the auto-empty frequency only use ``off`` and ``balanced`` (code 1),
+    which then means auto-empty is on.
+    """
+
+    unknown = -1
+    off = 0
+    balanced = 1
+    high = 2
 
 
 class RoborockStateCode(RoborockEnum):
@@ -429,6 +476,10 @@ class RoborockStateCode(RoborockEnum):
     patrol = 32
     attaching_the_mop = 33  # on g20s ultra
     detaching_the_mop = 34  # on g20s ultra
+    dancing_mode = 37  # on g20s ultra and g30 space
+    sorting_items = 38  # on g30 space
+    remote_control_to_pick_up = 39  # on g30 space
+    retracting_the_arm = 41  # on g30 space, retracting the robotic arm
     charging_complete = 100
     device_offline = 101
     locked = 103

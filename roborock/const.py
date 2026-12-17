@@ -29,6 +29,7 @@ ROBOROCK_Q5 = "roborock.vacuum.a34"
 ROBOROCK_Q5_PRO = "roborock.vacuum.a72"
 ROBOROCK_Q7 = "roborock.vacuum.a40"
 ROBOROCK_Q7_MAX = "roborock.vacuum.a38"
+ROBOROCK_Q7_TF_PLUS = "roborock.vacuum.sc05"
 ROBOROCK_Q7PLUS = "roborock.vacuum.a40"
 ROBOROCK_QREVO_MASTER = "roborock.vacuum.a117"
 ROBOROCK_QREVO_CURV = "roborock.vacuum.a135"
@@ -47,6 +48,7 @@ ROBOROCK_C1 = "roborock.vacuum.c1"
 ROBOROCK_S8_PRO_ULTRA = "roborock.vacuum.a70"
 ROBOROCK_S8 = "roborock.vacuum.a51"
 ROBOROCK_P10 = "roborock.vacuum.a75"  # also known as q_revo
+ROBOROCK_P30_PRO = "roborock.vacuum.a306"
 ROBOROCK_S8_MAXV_ULTRA = "roborock.vacuum.a97"
 ROBOROCK_QREVO_S = "roborock.vacuum.a104"
 ROBOROCK_QREVO_PRO = "roborock.vacuum.a101"
@@ -66,6 +68,7 @@ SUPPORTED_VACUUMS = [
     ROBOROCK_Q5,
     ROBOROCK_Q7,
     ROBOROCK_Q7_MAX,
+    ROBOROCK_Q7_TF_PLUS,
     ROBOROCK_S4,
     ROBOROCK_S5_MAX,
     ROBOROCK_S6,
@@ -77,6 +80,7 @@ SUPPORTED_VACUUMS = [
     ROBOROCK_S4_MAX,
     ROBOROCK_S7,
     ROBOROCK_P10,
+    ROBOROCK_P30_PRO,
     ROBOROCK_Q10,
     ROCKROBO_G10_SG,
 ]

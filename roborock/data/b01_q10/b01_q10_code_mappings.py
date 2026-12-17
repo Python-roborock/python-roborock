@@ -1,6 +1,6 @@
 from enum import IntEnum
 
-from ..code_mappings import RoborockModeEnum
+from ..code_mappings import RoborockEnum, RoborockModeEnum
 
 
 class B01_Q10_DP(RoborockModeEnum):
@@ -152,6 +152,7 @@ class YXWaterLevel(RoborockModeEnum):
 
 
 class YXCleanLine(RoborockModeEnum):
+    UNKNOWN = "unknown", -1
     FAST = "fast", 0
     DAILY = "daily", 1
     FINE = "fine", 2
@@ -354,3 +355,41 @@ class RemoteCommand(IntEnum):
     RIGHT = 3
     STOP = 4
     EXIT = 5
+
+
+class Q10RoomFanLevel(RoborockModeEnum):
+    """Suction levels used inside a Q10 customized-room payload."""
+
+    UNKNOWN = "unknown", -1
+    QUIET = "quiet", 1
+    BALANCED = "balanced", 2
+    TURBO = "turbo", 3
+    MAX = "max", 4
+    MAX_PLUS = "max_plus", 5
+
+
+class Q10CleanCount(RoborockModeEnum):
+    """Number of passes for a Q10 cleaning task."""
+
+    UNKNOWN = "unknown", -1
+    ONCE = "once", 1
+    TWICE = "twice", 2
+    THREE_TIMES = "three_times", 3
+
+
+class Q10RoomCleanType(RoborockModeEnum):
+    """Work performed in one Q10 customized-room setting."""
+
+    UNKNOWN = "unknown", -1
+    VAC_AND_MOP = "vac_and_mop", 1
+    VACUUM = "vacuum", 2
+    MOP = "mop", 3
+
+
+class Q10RestrictionType(RoborockEnum):
+    """Restriction types supported by the Q10 map editor."""
+
+    unknown = -1
+    NO_GO = 0
+    NO_MOP = 2
+    THRESHOLD = 3
