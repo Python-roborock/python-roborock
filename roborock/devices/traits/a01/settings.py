@@ -36,7 +36,7 @@ from roborock.data.zeo.zeo_code_mappings import (
     ZeoSteamVolume,
     ZeoTemperature,
 )
-from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo
+from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo, ZeoStartParams
 from roborock.devices.rpc.a01_channel import send_decoded_command
 from roborock.devices.traits.a01.device_feature import (
     ZeoFeatures,
@@ -52,6 +52,45 @@ from roborock.roborock_message import RoborockZeoProtocol
 _LOGGER = logging.getLogger(__name__)
 
 FeaturesFn = Callable[[], ZeoFeatures | None]
+
+# Map ZeoStartParams field names to their DP ids.
+# Field → DP ordering follows the order
+# (wash branch): Start, Mode, Program, Soak, Temperature, Rinse, Spin,
+# DryingMode, DryCareMode, DryingMethod, SteamVolume.
+_FIELD_TO_DP: dict[str, RoborockZeoProtocol] = {
+    "mode": RoborockZeoProtocol.MODE,
+    "program": RoborockZeoProtocol.PROGRAM,
+    "soak": RoborockZeoProtocol.SOAK,
+    "temperature": RoborockZeoProtocol.TEMP,
+    "rinse": RoborockZeoProtocol.RINSE_TIMES,
+    "spin": RoborockZeoProtocol.SPIN_LEVEL,
+    "drying_mode": RoborockZeoProtocol.DRYING_MODE,
+    "dry_and_care": RoborockZeoProtocol.DRY_CARE_MODE,
+    "drying_method": RoborockZeoProtocol.DRYING_METHOD,
+    "steam_volume": RoborockZeoProtocol.STEAM_VOLUME,
+    "total_time": RoborockZeoProtocol.TOTAL_TIME,
+}
+
+
+def build_param_dps(params: ZeoStartParams) -> dict[RoborockZeoProtocol, Any]:
+    """Map the params onto their DP ids for a START/preset frame.
+
+    Every parameter that is set is sent; ``None`` means "not set" and is
+    omitted.  ``0`` is a real level for some parameters (``soak`` / ``rinse`` /
+    ``steam_volume``), so a zero-valued member is sent rather than dropped.
+    ``total_time`` (DP 234) is additionally only sent when ``> 0`` — it doubles
+    as the washer/dryer branch selector.
+    """
+    # TODO(program-config): ``total_time`` is a fixed programme-config value
+    dps: dict[RoborockZeoProtocol, Any] = {}
+    for field_name, dp in _FIELD_TO_DP.items():
+        val = getattr(params, field_name)
+        if field_name == "total_time":
+            if val is not None and val > 0:
+                dps[dp] = int(val)
+        elif val is not None:
+            dps[dp] = int(val)
+    return dps
 
 
 @dataclass(init=False)
@@ -377,6 +416,35 @@ class ZeoSettingTrait(RoborockBase, TraitUpdateListener):
     ) -> None:
         """Send already wire-formatted DPs over the device channel."""
         await send_decoded_command(self._channel, dps, value_encoder=lambda x: x, qos=qos)
+
+    async def save_cloud_program(self, params: ZeoStartParams) -> None:
+        """Save the current programme parameters as a cloud custom program.
+
+        Sends Mode/Program (and the optional Soak/Temperature/Rinse/Spin/
+        DryingMode/DryCareMode/DryingMethod/SteamVolume) followed by a trigger
+        signal of integer ``1``: either ``SaveAdaptedCloudProgram``(254) when
+        the ``adapted_custom_program`` feature is supported, or
+        ``SaveCloudProgram``(221) otherwise.
+        """
+        dps = build_param_dps(params)
+        features = self._features()
+        if features is None:
+            raise ValueError("Device capabilities are not loaded yet; call start() first")
+        if features.adapted_custom_program:
+            dps[RoborockZeoProtocol.SAVE_ADAPTED_CLOUD_PROGRAM] = 1
+        else:
+            dps[RoborockZeoProtocol.CUSTOM_PARAM_SAVE] = 1
+        await self._send(dps, MqttQos.AT_LEAST_ONCE)
+
+    async def save_panel_program(self, params: ZeoStartParams) -> None:
+        """Save the current programme parameters as a panel program (DP 252).
+
+        Same parameter set as :meth:`save_cloud_program`, but the trigger
+        signal is ``PanelProgramParamsSet``(252) instead.
+        """
+        dps = build_param_dps(params)
+        dps[RoborockZeoProtocol.PANEL_PROGRAM_PARAMS_SET] = 1
+        await self._send(dps, MqttQos.AT_LEAST_ONCE)
 
     async def load_cloud_program(self) -> None:
         """Apply the currently saved cloud custom program (DP 222 = 1).

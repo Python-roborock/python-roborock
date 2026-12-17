@@ -80,14 +80,20 @@ from roborock.data.zeo.zeo_code_mappings import (
     ZeoSteamVolume,
     ZeoTemperature,
 )
-from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo
+from roborock.data.zeo.zeo_containers import (
+    ZeoCustomMode,
+    ZeoDryerCustomMode,
+    ZeoSoundPackageInfo,
+)
 from roborock.devices.rpc.a01_channel import send_decoded_command
 from roborock.devices.traits import Trait
+from roborock.devices.traits.a01.command import ZeoCommandTrait
 from roborock.devices.traits.a01.device_feature import (
     ZeoFeatures,
     build_feature_dp_list,
     build_force_load_dp_list,
     is_dryer,
+    supports_smart_clean,
     supports_uv_light,
 )
 from roborock.devices.traits.a01.settings import ZeoSettingTrait
@@ -109,6 +115,7 @@ __all__ = [
     "A01Api",
     "DyadApi",
     "ZeoApi",
+    "ZeoCommandTrait",
     "ZeoFeatures",
     "ZeoSettingTrait",
     "ZeoStatusTrait",
@@ -514,6 +521,12 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
             features=lambda: self._features,
         )
         self._status = ZeoStatusTrait()
+        self._command = ZeoCommandTrait(
+            channel=channel,
+            settings=self._settings,
+            features=lambda: self._features,
+            custom_mode=lambda: self.get_custom_mode(),
+        )
         super().__init__(channel, initial_status)
 
     @property
@@ -526,13 +539,19 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         return self._features
 
     @property
+    def command(self) -> ZeoCommandTrait:
+        """Typed trait for wash-programme commands."""
+        return self._command
+
+    @property
     def settings(self) -> ZeoSettingTrait:
         """Typed writable-state/setter trait.
 
         Holds typed writable state (``mode``, ``temperature``,
         ``drying_method``, ...) refreshed from the device push stream, plus
-        typed setters. Fields that the device family does not support (e.g.
-        ``temperature`` on a dryer) remain ``None``.
+        typed setters (``set_temperature(ZeoTemperature)``, ...). Fields that
+        the device family does not support (e.g. ``temperature`` on a dryer)
+        remain ``None``.
         """
         return self._settings
 
@@ -665,6 +684,33 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         """Set a value for a specific protocol on the device."""
         params = {protocol: value}
         return await send_decoded_command(self._channel, params, value_encoder=lambda x: x)
+
+    async def get_custom_mode(self) -> ZeoCustomMode | ZeoDryerCustomMode | None:
+        """Query and decode the current custom programme (DP 222).
+
+        The paired duration is model-dependent: dryers report it on DP 234
+        (``TOTAL_TIME``), while washers report it on DP 239
+        (``CUSTOM_PROGRAM_CLEANING_TIME``) only when smart-clean is supported.
+        Querying a DP the device will not answer would stall the query until
+        it times out, so only applicable DPs are requested.
+        """
+        protocols = [RoborockZeoProtocol.CUSTOM_PARAM_GET]
+        if is_dryer(self._model):
+            protocols.append(RoborockZeoProtocol.TOTAL_TIME)
+        elif supports_smart_clean(self._model):
+            protocols.append(RoborockZeoProtocol.CUSTOM_PROGRAM_CLEANING_TIME)
+        result = await self.query_values(protocols)
+        raw = result.get(RoborockZeoProtocol.CUSTOM_PARAM_GET)
+        if raw is None:
+            return None
+        total_time = result.get(protocols[1]) if len(protocols) > 1 else None
+        try:
+            raw_int = int(raw)
+        except (TypeError, ValueError):
+            return None
+        if is_dryer(self._model):
+            return ZeoDryerCustomMode.from_raw(raw_int, total_time)
+        return ZeoCustomMode.from_raw(raw_int, total_time)
 
     async def update_sound_package_info(self) -> ZeoSoundPackageInfo | None:
         """Query the sound-package info (DP 10004)."""

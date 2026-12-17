@@ -19,23 +19,6 @@ from .zeo_code_mappings import (
 
 
 @dataclass
-class ZeoStartParams(RoborockBase):
-    """Parameters that must be bundled with a START command.
-
-    All Zeo devices require ``mode`` and ``program`` to be sent together
-    with the start signal. The remaining fields are optional and only
-    included when the device reports a non-None value.
-    """
-
-    mode: ZeoMode
-    program: ZeoProgram
-    temperature: ZeoTemperature | None = None
-    rinse: ZeoRinse | None = None
-    spin: ZeoSpin | None = None
-    drying_mode: ZeoDryingMode | None = None
-
-
-@dataclass
 class ZeoWashRecord(RoborockBase):
     """A single entry in the device's wash-history log (DP 10008)."""
 
@@ -107,10 +90,47 @@ class ZeoSoundPackageInfo(RoborockBase):
     language: str | None = None
 
 
+@dataclass
+class ZeoStartParams(RoborockBase):
+    """All parameters that may be sent with a START command.
+
+    ``mode`` and ``program`` are mandatory for every device.  Every other
+    field is optional — when ``None`` it is simply omitted from the MQTT
+    payload, so the same superset works for washers and dryers alike.
+    """
+
+    mode: ZeoMode
+    program: ZeoProgram
+
+    # Washer
+    temperature: ZeoTemperature | None = None
+    rinse: ZeoRinse | None = None
+    spin: ZeoSpin | None = None
+    drying_mode: ZeoDryingMode | None = None
+
+    # Dryer
+    drying_method: ZeoDryingMethod | None = None
+    steam_volume: ZeoSteamVolume | None = None
+    # Timed-program running duration in minutes (DP 234).
+    # This is a fixed parameter of the programme config.
+    # TODO(program-config): once a programme table exists, this should be
+    # auto-populated from the programme config instead of passed by the caller.
+    total_time: int | None = None  # depends on programme configs
+
+    # Optional across both device families
+    soak: ZeoSoak | None = None
+    dry_and_care: ZeoDryAndCare | None = None
+
+    # Feature-gated start options (DP 258 / DP 255). These come from
+    # the programme's config ``defaultIonStatus`` and the UI's
+    # ``wash_dry_linked`` state
+    ion_deodorization: bool | None = None
+    wash_dry_linked: bool | None = None
+
+
 # ── DP 222 (LoadCloudProgram) bitfield decoder ──────────────────────────
-# The official app packs all custom-program parameters into a single
-# 32-bit integer at DP 222.  This mirrors WasherDpsCache.customMode in
-# module 725 of the React Native plugin bundle.
+# All custom-program parameters are packed into a single
+# 32-bit integer at DP 222.
 
 
 @dataclass
@@ -118,8 +138,8 @@ class ZeoCustomMode(RoborockBase):
     """Decoded custom programme parameters from DP 222 (LoadCloudProgram).
 
     Null / absent fields are represented as ``0`` which matches the
-    official app's behaviour (the right-shifted-and-masked value is
-    always non-negative).
+    device's behaviour (the right-shifted-and-masked value is always
+    non-negative).
     """
 
     program: ZeoProgram
@@ -150,7 +170,7 @@ class ZeoCustomMode(RoborockBase):
     """Steam volume (bits 28-30)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 239)."""
+    """Total programme time in minutes (from DP 239 on washers)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoCustomMode":
@@ -174,8 +194,7 @@ class ZeoDryerCustomMode(RoborockBase):
     """Decoded custom programme from DP 222 for a standalone dryer.
 
     Dryers pack a different (shorter) bitfield than washers — only 5
-    fields after program/mode.  Mirrors ``WasherDpsCache.dryerCustomMode``
-    in module 725 of the plugin bundle.
+    fields after program/mode.
     """
 
     program: ZeoProgram
@@ -194,7 +213,7 @@ class ZeoDryerCustomMode(RoborockBase):
     """Steam volume (bits 17-19)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 239)."""
+    """Total programme time in minutes (from DP 234 on dryers)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoDryerCustomMode":
