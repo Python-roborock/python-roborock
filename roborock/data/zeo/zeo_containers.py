@@ -1,6 +1,7 @@
 """Data containers for Zeo (washing machine / dryer) devices."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from ..containers import RoborockBase
 from .zeo_code_mappings import (
@@ -32,6 +33,64 @@ class ZeoStartParams(RoborockBase):
     rinse: ZeoRinse | None = None
     spin: ZeoSpin | None = None
     drying_mode: ZeoDryingMode | None = None
+
+
+@dataclass
+class ZeoWashRecord(RoborockBase):
+    """A single entry in the device's wash-history log (DP 10008)."""
+
+    ctrl_type: int = 0
+    """Control type of the programme (2 = app, 1 = panel)."""
+
+    prog_type: ZeoProgram | None = None
+
+    category: ZeoMode | None = None
+
+    end_type: int = 0
+    """End type (1 = completed, 2 = cancelled/failed)."""
+
+    duration: int = 0
+    """Programme duration in minutes (0 for entries that never ran)."""
+
+    t: int = 0
+    """Start timestamp (Unix seconds)."""
+
+    end_t: int = 0
+    """End timestamp (Unix seconds)."""
+
+
+@dataclass
+class ZeoWashLog(RoborockBase):
+    """Wash-history log reported at DP 10008 (JSON string)."""
+
+    cnt: int = 0
+    """Total number of log entries."""
+
+    wash_cnt: int = 0
+    """Total wash count."""
+
+    dry_cnt: int = 0
+    """Total dry count."""
+
+    wash_dry_cnt: int = 0
+    """Total wash-and-dry count."""
+
+    washes: list[ZeoWashRecord] = field(default_factory=list)
+    """The individual wash records (oldest → newest)."""
+
+
+@dataclass
+class ZeoProductInfo(RoborockBase):
+    """Device product information reported at DP 10005."""
+
+    sn: str | None = None
+    ssid: str | None = None
+    timezone: str | None = None
+    posix_timezone: str | None = None
+    ip: str | None = None
+    mac: str | None = None
+    rssi: int | None = None
+    oba: dict[str, Any] | None = None
 
 
 # ── DP 222 (LoadCloudProgram) bitfield decoder ──────────────────────────
