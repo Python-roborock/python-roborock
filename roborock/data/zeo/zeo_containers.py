@@ -102,6 +102,20 @@ class ZeoProductInfo(RoborockBase):
     oba: dict[str, Any] | None = None
 
 
+@dataclass
+class ZeoSoundPackageInfo(RoborockBase):
+    """Sound/voice package state reported at DP 10004 and accepted by DP 10003.
+
+    Fields are optional because not every model reports the full set.
+    """
+
+    sid_in_use: int | None = None
+    sid_version: int | None = None
+    location: str | None = None
+    bom: str | None = None
+    language: str | None = None
+
+
 # ── DP 222 (LoadCloudProgram) bitfield decoder ──────────────────────────
 # The official app packs all custom-program parameters into a single
 # 32-bit integer at DP 222.  This mirrors WasherDpsCache.customMode in

@@ -7,7 +7,8 @@ status snapshot.
 
 import pytest
 
-from roborock.data.zeo.zeo_code_mappings import ZeoFeatureBits
+from roborock.data.zeo.zeo_code_mappings import ZeoFeatureBits, ZeoMode
+from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo
 from roborock.devices.traits.a01 import ZeoApi
 from roborock.devices.traits.a01.device_feature import build_force_load_dp_list
 from roborock.roborock_message import RoborockZeoProtocol
@@ -32,6 +33,7 @@ def zeo_api_fixture(fake_channel: FakeChannel) -> ZeoApi:
 
 async def test_zeo_traits_are_built_eagerly(zeo_api: ZeoApi) -> None:
     """The typed traits exist (and are empty) before any message arrives."""
+    assert zeo_api.settings.mode is None
     assert zeo_api.status.state is None
     assert zeo_api.status.washing_left is None
     assert zeo_api.features is None
@@ -42,22 +44,24 @@ async def test_zeo_traits_track_pushes(zeo_api: ZeoApi, fake_channel: FakeChanne
     fake_channel.response_queue.append(build_a01_message({int(dp): 0 for dp in build_force_load_dp_list(None)}))
     await zeo_api.start()
 
-    fake_channel.notify_subscribers(build_a01_message({STATE: 6, WASHING_LEFT: 12}))
+    fake_channel.notify_subscribers(build_a01_message({STATE: 6, MODE: 1, WASHING_LEFT: 12}))
 
+    assert zeo_api.settings.mode == ZeoMode.wash
     assert zeo_api.status.state is not None
     assert zeo_api.status.washing_left == 12
 
     # A partial push only updates the reported DP, leaving the rest intact.
-    fake_channel.notify_subscribers(build_a01_message({WASHING_LEFT: 3}))
+    fake_channel.notify_subscribers(build_a01_message({MODE: 2}))
 
-    assert zeo_api.status.washing_left == 3
-    assert zeo_api.status.state is not None
+    assert zeo_api.settings.mode == ZeoMode.wash_and_dry
+    assert zeo_api.status.washing_left == 12
 
 
 async def test_zeo_traits_seeded_from_initial_status(fake_channel: FakeChannel) -> None:
     """The cloud status snapshot seeds the traits without a device round trip."""
     api = ZeoApi(fake_channel, initial_status={STATE: 6, MODE: 1})  # type: ignore[arg-type]
 
+    assert api.settings.mode == ZeoMode.wash
     assert api.status.state is not None
     # The shared `values` view is seeded from the same snapshot.
     assert api.values[RoborockZeoProtocol.STATE] == "spinning"
@@ -101,3 +105,34 @@ async def test_features_updated_from_unsubscribed_query(zeo_api: ZeoApi, fake_ch
 def test_protocol_sound_state_alias_kept() -> None:
     """SND_STATE remains a backward-compatible alias for SOUND_PACKAGE_INFO."""
     assert RoborockZeoProtocol.SND_STATE is RoborockZeoProtocol.SOUND_PACKAGE_INFO
+
+
+async def test_update_sound_package_info_returns_dataclass(zeo_api: ZeoApi, fake_channel: FakeChannel) -> None:
+    """DP 10004 is returned as a ZeoSoundPackageInfo dataclass."""
+    fake_channel.response_queue.append(
+        build_a01_message(
+            {
+                int(RoborockZeoProtocol.SOUND_PACKAGE_INFO): {
+                    "sid_in_use": 21,
+                    "location": "de",
+                    "language": "en",
+                }
+            }
+        )
+    )
+
+    info = await zeo_api.update_sound_package_info()
+
+    assert isinstance(info, ZeoSoundPackageInfo)
+    assert info.sid_in_use == 21
+    assert info.location == "de"
+    assert info.language == "en"
+
+
+async def test_update_sound_package_info_invalid_payload_returns_none(
+    zeo_api: ZeoApi, fake_channel: FakeChannel
+) -> None:
+    """A non-object DP value is filtered out instead of leaking a raw value."""
+    fake_channel.response_queue.append(build_a01_message({int(RoborockZeoProtocol.SOUND_PACKAGE_INFO): 123}))
+
+    assert await zeo_api.update_sound_package_info() is None

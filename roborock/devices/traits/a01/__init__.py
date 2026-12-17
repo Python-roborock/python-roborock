@@ -80,14 +80,17 @@ from roborock.data.zeo.zeo_code_mappings import (
     ZeoSteamVolume,
     ZeoTemperature,
 )
+from roborock.data.zeo.zeo_containers import ZeoSoundPackageInfo
 from roborock.devices.rpc.a01_channel import send_decoded_command
 from roborock.devices.traits import Trait
 from roborock.devices.traits.a01.device_feature import (
     ZeoFeatures,
     build_feature_dp_list,
     build_force_load_dp_list,
+    is_dryer,
     supports_uv_light,
 )
+from roborock.devices.traits.a01.settings import ZeoSettingTrait
 from roborock.devices.traits.a01.status import ZeoStatusTrait
 from roborock.devices.traits.common import TraitUpdateListener
 from roborock.devices.transport.mqtt_channel import MqttChannel
@@ -107,6 +110,7 @@ __all__ = [
     "DyadApi",
     "ZeoApi",
     "ZeoFeatures",
+    "ZeoSettingTrait",
     "ZeoStatusTrait",
 ]
 
@@ -503,6 +507,12 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         # Build the typed traits before `super().__init__()` so that the
         # initial cloud status snapshot and every later push are projected
         # into them as well (see `_merge_datapoints`).
+        self._settings = ZeoSettingTrait(
+            channel,
+            model=model,
+            is_dryer=is_dryer(model),
+            features=lambda: self._features,
+        )
         self._status = ZeoStatusTrait()
         super().__init__(channel, initial_status)
 
@@ -514,6 +524,17 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         query response, cloud status snapshot or MQTT push).
         """
         return self._features
+
+    @property
+    def settings(self) -> ZeoSettingTrait:
+        """Typed writable-state/setter trait.
+
+        Holds typed writable state (``mode``, ``temperature``,
+        ``drying_method``, ...) refreshed from the device push stream, plus
+        typed setters. Fields that the device family does not support (e.g.
+        ``temperature`` on a dryer) remain ``None``.
+        """
+        return self._settings
 
     @property
     def status(self) -> ZeoStatusTrait:
@@ -541,6 +562,7 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
     def _apply_traits(self, datapoints: dict[int, Any]) -> None:
         """Project raw datapoints into the feature flags and typed traits."""
         self._update_features(datapoints)
+        self._settings.update_from_dps(datapoints)
         self._status.update_from_dps(datapoints)
 
     def _merge_datapoints(self, datapoints: dict[int, Any]) -> None:
@@ -643,6 +665,14 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         """Set a value for a specific protocol on the device."""
         params = {protocol: value}
         return await send_decoded_command(self._channel, params, value_encoder=lambda x: x)
+
+    async def update_sound_package_info(self) -> ZeoSoundPackageInfo | None:
+        """Query the sound-package info (DP 10004)."""
+        result = await self.query_values([RoborockZeoProtocol.SOUND_PACKAGE_INFO])
+        raw = result.get(RoborockZeoProtocol.SOUND_PACKAGE_INFO)
+        if isinstance(raw, dict):
+            return ZeoSoundPackageInfo.from_dict(raw)
+        return None
 
 
 def _parse_device_status(device_status: dict | None) -> dict[int, Any] | None:
