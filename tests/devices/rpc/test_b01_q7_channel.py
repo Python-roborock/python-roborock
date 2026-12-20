@@ -266,6 +266,11 @@ async def test_send_map_command_timeout(
         pad(b'{"dps": {"10000": "invalid-json{"}}', AES.block_size),
         # Message with incorrect msgId
         pad(b'{"dps": {"10000": "{\\"msgId\\": \\"999\\"}"}}', AES.block_size),
+        # Padded but not valid UTF-8
+        pad(b"\x8b\xff\xfe", AES.block_size),
+        # Valid JSON, but not an object
+        pad(b"[]", AES.block_size),
+        pad(b"null", AES.block_size),
     ],
 )
 async def test_send_command_ignores_invalid_response(
