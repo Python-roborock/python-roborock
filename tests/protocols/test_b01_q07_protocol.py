@@ -7,7 +7,7 @@ from collections.abc import Generator
 
 import pytest
 from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
+from Crypto.Util.Padding import pad, unpad
 from freezegun import freeze_time
 from syrupy import SnapshotAssertion
 
@@ -202,4 +202,25 @@ def test_decode_rpc_response_invalid_utf8():
     message = RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=padded_payload)
 
     with pytest.raises(RoborockException, match="Invalid B01 message payload"):
+        decode_rpc_response(message)
+
+
+@pytest.mark.parametrize(
+    "json_payload",
+    [b"[]", b"null", b"1"],
+    ids=["list", "null", "number"],
+)
+def test_decode_rpc_response_non_object_json(json_payload: bytes):
+    """Test decoding fails cleanly when the payload is valid JSON but not an object.
+
+    json.loads accepts a list, null or a bare number. Reading 'dps' off such a
+    value raised a bare AttributeError, which callers catching RoborockException
+    do not handle.
+    """
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=pad(json_payload, AES.block_size),
+    )
+
+    with pytest.raises(RoborockException, match="Invalid B01 message format: expected a JSON object"):
         decode_rpc_response(message)

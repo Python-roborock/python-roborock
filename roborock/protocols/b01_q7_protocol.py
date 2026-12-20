@@ -79,6 +79,9 @@ def decode_rpc_response(message: RoborockMessage) -> dict[int, Any]:
     except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as e:
         raise RoborockException(f"Invalid B01 message payload: {e} for {message.payload!r}") from e
 
+    if not isinstance(payload, dict):
+        raise RoborockException(f"Invalid B01 message format: expected a JSON object for {message.payload!r}")
+
     datapoints = payload.get("dps", {})
     if not isinstance(datapoints, dict):
         raise RoborockException(f"Invalid B01 message format: 'dps' should be a dictionary for {message.payload!r}")

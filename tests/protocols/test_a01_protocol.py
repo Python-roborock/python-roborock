@@ -278,3 +278,24 @@ def test_decode_rpc_response_empty_dps():
     result = decode_rpc_response(message)
 
     assert result == {}
+
+
+@pytest.mark.parametrize(
+    "json_payload",
+    [b"[]", b"null", b"1"],
+    ids=["list", "null", "number"],
+)
+def test_decode_rpc_response_non_object_json(json_payload: bytes):
+    """Test decoding fails cleanly when the payload is valid JSON but not an object.
+
+    json.loads accepts a list, null or a bare number. Reading 'dps' off such a
+    value raised a bare AttributeError, which callers catching RoborockException
+    do not handle.
+    """
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=pad(json_payload, AES.block_size),
+    )
+
+    with pytest.raises(RoborockException, match="Invalid A01 message format: expected a JSON object"):
+        decode_rpc_response(message)
