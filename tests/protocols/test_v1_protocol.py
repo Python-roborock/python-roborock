@@ -455,3 +455,19 @@ def test_decode_data_protocol_message_no_dps() -> None:
         payload=payload,
     )
     assert decode_data_protocol_message(message) is None
+
+
+@pytest.mark.parametrize(
+    "protocol",
+    [
+        RoborockMessageProtocol.MAP_RESPONSE_PART,
+        RoborockMessageProtocol.MAP_RESPONSE,
+    ],
+)
+def test_decode_data_protocol_message_ignores_binary_map_frames(protocol: RoborockMessageProtocol) -> None:
+    """Binary map/blob frames return None instead of failing JSON decoding."""
+    message = RoborockMessage(
+        protocol=protocol,
+        payload=b"\x80\x81\x82binary-map-payload",
+    )
+    assert decode_data_protocol_message(message) is None
