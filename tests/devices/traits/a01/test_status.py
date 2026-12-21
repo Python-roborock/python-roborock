@@ -170,6 +170,31 @@ def test_status_washing_log_is_typed_and_parsed_from_json() -> None:
     assert log.washes[1].duration == 0
 
 
+@pytest.mark.parametrize(
+    ("record", "expected_duration"),
+    [
+        ({"duration": 12}, 12),
+        # The consumer reads the misspelled `duraiton` key in real payloads.
+        ({"duraiton": 37}, 37),
+        ({"duration": 12, "duraiton": 99}, 12),
+    ],
+)
+def test_status_wash_record_accepts_duration_spellings(record: dict[str, Any], expected_duration: int) -> None:
+    """Both `duration` and the misspelled `duraiton` key decode into the duration field."""
+    trait = ZeoStatusTrait()
+    raw = {
+        "cnt": 1,
+        "washCnt": 1,
+        "washes": [{"ctrlType": 2, "progType": int(ZeoProgram.silk), "category": 1, **record}],
+    }
+
+    trait.update_from_dps({int(RoborockZeoProtocol.WASHING_LOG): json.dumps(raw)})
+
+    assert trait.washing_log is not None
+    assert len(trait.washing_log.washes) == 1
+    assert trait.washing_log.washes[0].duration == expected_duration
+
+
 def test_status_update_does_not_mutate_input_dict() -> None:
     """Lash-L regression: JSON meta parsing must not modify the caller's dict."""
     trait = ZeoStatusTrait()

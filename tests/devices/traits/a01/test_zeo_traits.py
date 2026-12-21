@@ -96,3 +96,8 @@ async def test_features_updated_from_unsubscribed_query(zeo_api: ZeoApi, fake_ch
     assert zeo_api.features is not None
     assert zeo_api.features.smart_hosting is True
     assert zeo_api.features.silent_mode is False
+
+
+def test_protocol_sound_state_alias_kept() -> None:
+    """SND_STATE remains a backward-compatible alias for SOUND_PACKAGE_INFO."""
+    assert RoborockZeoProtocol.SND_STATE is RoborockZeoProtocol.SOUND_PACKAGE_INFO

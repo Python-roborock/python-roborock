@@ -207,7 +207,7 @@ class RoborockZeoProtocol(RoborockEnum):
     UNKNOWN_243 = 243  # int, present in MQTT push from some devices, increments with each push
     DRY_CARE_MODE = 244  # rw  [startWith]
     SOFTENER_EXPANSION_TYPE = 245  # rw  [independent]
-    UNKNOWN_246 = 246
+    UNKNOWN_246 = 246  # unknown placeholder: never observed in device pushes
     SMILE_LIGHT_STATUS = 247  # rw  [independent]
     DETERGENT_EXPANSION_TYPE = 248  # rw  [independent]
     FLUFF_CLEANED = 249  # rw  [independent]
@@ -220,7 +220,7 @@ class RoborockZeoProtocol(RoborockEnum):
     DRYING_METHOD = 256  # rw  [startWith]
     STEAM_VOLUME = 257  # rw  [startWith]
     ION_DEODORIZATION = 258  # rw  [startWith / feature-gated]
-    UNKNOWN_259 = 259
+    UNKNOWN_259 = 259  # unknown placeholder: never observed in device pushes
     PANEL_TIMING_PROGRAM_PARAMS = 260  # ro
     STEAM_CARE_TIME = 261  # ro
     DEVICE_BOUND = 262  # ro
@@ -234,6 +234,7 @@ class RoborockZeoProtocol(RoborockEnum):
     F_C = 10001  # ro  query via checkFCCState()
     SET_SOUND_PACKAGE = 10003  # wo  setSoundPackage(obj) → JSON.stringify(obj)
     SOUND_PACKAGE_INFO = 10004  # ro  query via updateSoundPackageInfo(), JSON object
+    SND_STATE = 10004  # backward-compatible alias for SOUND_PACKAGE_INFO
     PRODUCT_INFO = 10005  # ro  query via loadGeneralInfo() (10s timeout)
     PRIVACY_INFO = 10006  # wo
     OTA_NFO = 10007  # ro  forceLoad only

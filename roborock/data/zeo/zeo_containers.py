@@ -1,7 +1,7 @@
 """Data containers for Zeo (washing machine / dryer) devices."""
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Self
 
 from ..containers import RoborockBase
 from .zeo_code_mappings import (
@@ -57,6 +57,15 @@ class ZeoWashRecord(RoborockBase):
 
     end_t: int = 0
     """End timestamp (Unix seconds)."""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self | None:
+        """Decode a wash record, accepting both ``duration`` and ``duraiton`` spellings."""
+        if isinstance(data, dict):
+            data = dict(data)
+            if "duraiton" in data and "duration" not in data:
+                data["duration"] = data["duraiton"]
+        return super().from_dict(data)
 
 
 @dataclass

@@ -10,9 +10,7 @@ from roborock.devices.traits.a01.device_feature import (
     ZeoFeatures,
     build_feature_dp_list,
     build_force_load_dp_list,
-    is_addition_type_control_auto_addition,
     is_dryer,
-    is_hyperion_halia_hera,
     supports_default_setting,
     supports_feature_bits,
     supports_smart_clean,
@@ -152,37 +150,6 @@ def test_supports_uv_light(model: str | None, expected: bool) -> None:
     assert supports_uv_light(model) is expected
 
 
-@pytest.mark.parametrize(
-    ("model", "expected"),
-    [
-        ("roborock.wm.a92", True),  # M1
-        ("roborock.wm.a63", False),  # H1
-        ("roborock.wm.a90", False),  # H1 Lite
-        ("roborock.wm.a141", False),  # Hyperion
-        (None, False),
-    ],
-)
-def test_is_addition_type_control_auto_addition(model: str | None, expected: bool) -> None:
-    """DetergentType controls auto-addition on models outside the excluded series."""
-    assert is_addition_type_control_auto_addition(model) is expected
-
-
-@pytest.mark.parametrize(
-    ("model", "expected"),
-    [
-        ("roborock.wm.a141", True),  # Hyperion
-        ("roborock.wm.a240", True),  # Halia
-        ("roborock.wm.a227", True),  # Hera
-        ("roborock.wm.a92", False),  # M1
-        ("roborock.cd.a188", False),
-        (None, False),
-    ],
-)
-def test_is_hyperion_halia_hera(model: str | None, expected: bool) -> None:
-    """Hyperion / Halia / Hera series share the e==0 setter special case."""
-    assert is_hyperion_halia_hera(model) is expected
-
-
 def test_force_load_feature_dp_lists() -> None:
     """Model-specific force-load lists include only applicable DPs."""
     washer = build_force_load_dp_list("roborock.wm.a63")
@@ -201,8 +168,8 @@ def test_force_load_feature_dp_lists() -> None:
     assert RoborockZeoProtocol.TOTAL_TIME not in dryer
 
 
-def test_build_feature_dp_list_includes_fluff_cleaned_and_deduplicates() -> None:
-    """Enabled feature bits contribute their DPs once, preserving order."""
+def test_build_feature_dp_list_includes_fluff_need_and_deduplicates() -> None:
+    """Enabled feature bits contribute their DPs once; DP 249 is not queried."""
     bits = (
         (1 << ZeoFeatureBits.fluff_clean_notification.value)
         | (1 << ZeoFeatureBits.expand_softener.value)
@@ -212,7 +179,8 @@ def test_build_feature_dp_list_includes_fluff_cleaned_and_deduplicates() -> None
     dps = build_feature_dp_list(bits)
 
     assert RoborockZeoProtocol.IS_NEED_FLUFF_CLEAN in dps
-    assert RoborockZeoProtocol.FLUFF_CLEANED in dps
+    # 249 (FLUFF_CLEANED) is a write-only acknowledgement and must not be queried.
+    assert RoborockZeoProtocol.FLUFF_CLEANED not in dps
     assert dps.count(RoborockZeoProtocol.SOFTENER_EXPANSION_TYPE) == 1
 
     assert build_feature_dp_list(0) == []
