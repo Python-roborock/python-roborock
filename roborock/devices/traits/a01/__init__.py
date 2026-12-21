@@ -600,7 +600,7 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
         """
         feature_dps: list[RoborockZeoProtocol] = []
         if self._feature_bits:
-            feature_dps.extend(build_feature_dp_list(self._feature_bits))
+            feature_dps.extend(build_feature_dp_list(self._feature_bits, self._model))
         if supports_uv_light(self._model):
             feature_dps.append(RoborockZeoProtocol.UV_LIGHT)
         if not feature_dps:

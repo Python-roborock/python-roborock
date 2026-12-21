@@ -184,3 +184,22 @@ def test_build_feature_dp_list_includes_fluff_need_and_deduplicates() -> None:
     assert dps.count(RoborockZeoProtocol.SOFTENER_EXPANSION_TYPE) == 1
 
     assert build_feature_dp_list(0) == []
+
+
+def test_build_feature_dp_list_wash_dry_linkage_is_model_specific() -> None:
+    """DP 264/265 are only queried for wash-dry linkage on washers."""
+    bits = 1 << ZeoFeatureBits.wash_dry_linkage.value
+
+    washer_dps = build_feature_dp_list(bits, "roborock.wm.a92")
+    assert RoborockZeoProtocol.WASH_DRY_LINKED in washer_dps
+    assert RoborockZeoProtocol.DEVICE_BOUND in washer_dps
+    assert RoborockZeoProtocol.CLOTH_PUT_IN in washer_dps
+    assert RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN in washer_dps
+    assert RoborockZeoProtocol.START_DRYER_ERROR in washer_dps
+
+    dryer_dps = build_feature_dp_list(bits, "roborock.cd.a188")
+    assert RoborockZeoProtocol.WASH_DRY_LINKED in dryer_dps
+    assert RoborockZeoProtocol.DEVICE_BOUND in dryer_dps
+    assert RoborockZeoProtocol.CLOTH_PUT_IN in dryer_dps
+    assert RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN not in dryer_dps
+    assert RoborockZeoProtocol.START_DRYER_ERROR not in dryer_dps

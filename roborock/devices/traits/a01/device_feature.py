@@ -436,8 +436,6 @@ _FEATURE_DP_MAP: dict[ZeoFeatureBits, list[RoborockZeoProtocol]] = {
         RoborockZeoProtocol.WASH_DRY_LINKED,  # 255
         RoborockZeoProtocol.DEVICE_BOUND,  # 262
         RoborockZeoProtocol.CLOTH_PUT_IN,  # 263
-        RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN,  # 264
-        RoborockZeoProtocol.START_DRYER_ERROR,  # 265
     ],
     ZeoFeatureBits.save_panel_program_params: [
         RoborockZeoProtocol.WIFI_LINKAGE_RESET,  # 266
@@ -445,12 +443,20 @@ _FEATURE_DP_MAP: dict[ZeoFeatureBits, list[RoborockZeoProtocol]] = {
 }
 
 
-def build_feature_dp_list(feature_bits: int) -> list[RoborockZeoProtocol]:
-    """Return the DPs gated behind feature bits enabled in *feature_bits*."""
+def build_feature_dp_list(feature_bits: int, model: str | None = None) -> list[RoborockZeoProtocol]:
+    """Return the DPs gated behind feature bits enabled in *feature_bits*.
+
+    Matches the device feature-load phase: the wash-dry linkage bit also
+    queries the cloth/dryer-ready DPs, but only on washers (dryers do not
+    answer DP 264/265).
+    """
     dps: list[RoborockZeoProtocol] = []
     for feature, feature_dps in _FEATURE_DP_MAP.items():
         if feature_bits & (1 << feature.value):
             dps.extend(feature_dps)
+            if feature is ZeoFeatureBits.wash_dry_linkage and not is_dryer(model):
+                dps.append(RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN)  # 264
+                dps.append(RoborockZeoProtocol.START_DRYER_ERROR)  # 265
     # De-duplicate while preserving order (expand_softener and wool_detergent
     # both map to SOFTENER_EXPANSION_TYPE).
     seen: set[RoborockZeoProtocol] = set()
