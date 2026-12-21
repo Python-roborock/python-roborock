@@ -1,5 +1,7 @@
-from __future__ import annotations
+from dataclasses import dataclass, fields
+from typing import Self
 
+from roborock.data.containers import RoborockBase
 from roborock.data.zeo.zeo_code_mappings import ZeoFeatureBits
 from roborock.roborock_message import RoborockZeoProtocol
 
@@ -143,6 +145,55 @@ _UNSUPPORTED_FEATURE_BITS: frozenset[str] = frozenset(
     }
 )
 
+
+@dataclass
+class ZeoFeatures(RoborockBase):
+    """Device capability flags parsed from DP 237 (FEATURE_BITS).
+
+    Field names match :class:`ZeoFeatureBits` members one-to-one, so
+    :meth:`from_feature_bits` derives the mapping by name reflection
+    instead of a hardcoded lookup table.
+    """
+
+    adapted_custom_program: bool = False
+    concentrated_detergent: bool = False
+    deep_self_clean: bool = False
+    detect_door_status: bool = False
+    dirt_detection: bool = False
+    dry_care: bool = False
+    expand_softener: bool = False
+    fluff_clean_notification: bool = False
+    ion_deodorization: bool = False
+    new_custom_program: bool = False
+    power_button_indicator_light: bool = False
+    save_panel_program_params: bool = False
+    set_params_in_working: bool = False
+    set_uvc_in_appointment: bool = False
+    set_uvc_in_pause: bool = False
+    silent_mode: bool = False
+    smart_hosting: bool = False
+    smile_light: bool = False
+    steam_care: bool = False
+    thirty_min_soak: bool = False
+    voice_assistant: bool = False
+    voice_assistant_record: bool = False
+    wash_dry_linkage: bool = False
+    wool_detergent: bool = False
+
+    @classmethod
+    def from_feature_bits(cls, raw: int) -> Self:
+        """Parse a raw FEATURE_BITS integer into a :class:`ZeoFeatures`."""
+        kwargs: dict[str, bool] = {}
+        for f in fields(cls):
+            bit_pos = getattr(ZeoFeatureBits, f.name)
+            kwargs[f.name] = bool(raw & (1 << int(bit_pos)))
+        return cls(**kwargs)
+
+    def get_supported_features(self) -> list[str]:
+        """Return the names of all feature bits enabled on this device."""
+        return [name for name, value in vars(self).items() if value]
+
+
 # Devices known to lack DEFAULT_SETTING (DP 225). These models have a softener
 # compartment but never answer the DP 225 query, so requesting it stalls the
 # force-load until it times out.
@@ -152,6 +203,7 @@ _UNSUPPORTED_DEFAULT_SETTING: frozenset[str] = frozenset(
         "roborock.wm.a90",  # H1 Lite / H1 Neo
     }
 )
+
 
 # Series that support UV light (DP 228).
 _UV_LIGHT_SERIES: frozenset[str] = (
@@ -333,7 +385,7 @@ def build_force_load_dp_list(model: str | None) -> list[RoborockZeoProtocol]:
     return base
 
 
-# ── Feature-gated DP mapping (matches Bundle's loadFeatureDps()) ─────────
+# ── Feature-gated DP mapping ──────────────────────────────────────────────
 #
 # Each entry maps a ZeoFeatureBits flag to the DPs that should only be
 # queried when that feature bit is set in DP 237 (FEATURE_BITS).
@@ -364,7 +416,7 @@ _FEATURE_DP_MAP: dict[ZeoFeatureBits, list[RoborockZeoProtocol]] = {
         RoborockZeoProtocol.VOICE_VOLUME,  # 10009
         RoborockZeoProtocol.VOICE_RECORD_INFO,  # 10302
         RoborockZeoProtocol.VOICE_RECORD,  # 10303
-        RoborockZeoProtocol.SND_STATE,  # 10004
+        RoborockZeoProtocol.SOUND_PACKAGE_INFO,  # 10004
     ],
     ZeoFeatureBits.fluff_clean_notification: [
         RoborockZeoProtocol.IS_NEED_FLUFF_CLEAN,  # 250
@@ -384,8 +436,6 @@ _FEATURE_DP_MAP: dict[ZeoFeatureBits, list[RoborockZeoProtocol]] = {
         RoborockZeoProtocol.WASH_DRY_LINKED,  # 255
         RoborockZeoProtocol.DEVICE_BOUND,  # 262
         RoborockZeoProtocol.CLOTH_PUT_IN,  # 263
-        RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN,  # 264
-        RoborockZeoProtocol.START_DRYER_ERROR,  # 265
     ],
     ZeoFeatureBits.save_panel_program_params: [
         RoborockZeoProtocol.WIFI_LINKAGE_RESET,  # 266
@@ -393,12 +443,20 @@ _FEATURE_DP_MAP: dict[ZeoFeatureBits, list[RoborockZeoProtocol]] = {
 }
 
 
-def build_feature_dp_list(feature_bits: int) -> list[RoborockZeoProtocol]:
-    """Return the DPs gated behind feature bits enabled in *feature_bits*."""
+def build_feature_dp_list(feature_bits: int, model: str | None = None) -> list[RoborockZeoProtocol]:
+    """Return the DPs gated behind feature bits enabled in *feature_bits*.
+
+    Matches the device feature-load phase: the wash-dry linkage bit also
+    queries the cloth/dryer-ready DPs, but only on washers (dryers do not
+    answer DP 264/265).
+    """
     dps: list[RoborockZeoProtocol] = []
     for feature, feature_dps in _FEATURE_DP_MAP.items():
         if feature_bits & (1 << feature.value):
             dps.extend(feature_dps)
+            if feature is ZeoFeatureBits.wash_dry_linkage and not is_dryer(model):
+                dps.append(RoborockZeoProtocol.CLOTH_READY_TO_DRY_COUNT_DOWN)  # 264
+                dps.append(RoborockZeoProtocol.START_DRYER_ERROR)  # 265
     # De-duplicate while preserving order (expand_softener and wool_detergent
     # both map to SOFTENER_EXPANSION_TYPE).
     seen: set[RoborockZeoProtocol] = set()
