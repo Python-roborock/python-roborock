@@ -10,7 +10,9 @@ from roborock.devices.traits.a01.device_feature import (
     ZeoFeatures,
     build_feature_dp_list,
     build_force_load_dp_list,
+    is_addition_type_control_auto_addition,
     is_dryer,
+    is_hyperion_halia_hera,
     supports_default_setting,
     supports_feature_bits,
     supports_smart_clean,
@@ -148,6 +150,37 @@ def test_supports_smart_clean(model: str | None, expected: bool) -> None:
 def test_supports_uv_light(model: str | None, expected: bool) -> None:
     """UV light (DP 228) is gated by the series whitelist."""
     assert supports_uv_light(model) is expected
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("roborock.wm.a92", True),  # M1
+        ("roborock.wm.a63", False),  # H1
+        ("roborock.wm.a90", False),  # H1 Lite
+        ("roborock.wm.a141", False),  # Hyperion
+        (None, False),
+    ],
+)
+def test_is_addition_type_control_auto_addition(model: str | None, expected: bool) -> None:
+    """DetergentType controls auto-addition on models outside the excluded series."""
+    assert is_addition_type_control_auto_addition(model) is expected
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        ("roborock.wm.a141", True),  # Hyperion
+        ("roborock.wm.a240", True),  # Halia
+        ("roborock.wm.a227", True),  # Hera
+        ("roborock.wm.a92", False),  # M1
+        ("roborock.cd.a188", False),
+        (None, False),
+    ],
+)
+def test_is_hyperion_halia_hera(model: str | None, expected: bool) -> None:
+    """Hyperion / Halia / Hera series share the e==0 setter special case."""
+    assert is_hyperion_halia_hera(model) is expected
 
 
 def test_force_load_feature_dp_lists() -> None:

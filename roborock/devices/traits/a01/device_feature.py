@@ -334,6 +334,29 @@ def supports_smart_clean(model: str | None) -> bool:
     return model in (_M1_SERIES | _MUSE_SERIES | _HYPERION_SERIES | _APOLLO_SERIES | _HALIA_SERIES | _HERA_SERIES)
 
 
+def is_addition_type_control_auto_addition(model: str | None) -> bool:
+    """True when the DetergentType DP itself controls auto-addition."""
+    if model is None:
+        return False
+    excluded = (
+        _H1_SERIES
+        | _H1_LITE_SERIES
+        | _HYPERION_SERIES
+        | _POSEIDON_SERIES
+        | _HALIA_SERIES
+        | _HERA_SERIES
+        | _PANDORA_SERIES
+    )
+    return model not in excluded
+
+
+def is_hyperion_halia_hera(model: str | None) -> bool:
+    """True for Hyperion / Halia / Hera series."""
+    if model is None:
+        return False
+    return model in (_HYPERION_SERIES | _HALIA_SERIES | _HERA_SERIES)
+
+
 def build_force_load_dp_list(model: str | None) -> list[RoborockZeoProtocol]:
     """Return the complete DP list for ``_force_load()``."""
     if is_dryer(model):
