@@ -179,7 +179,7 @@ class ZeoCustomMode(RoborockBase):
     """Steam volume (bits 28-30)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 239 on washers)."""
+    """Total programme time in minutes (from DP 239, CUSTOM_PROGRAM_CLEANING_TIME)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoCustomMode":
@@ -222,7 +222,7 @@ class ZeoDryerCustomMode(RoborockBase):
     """Steam volume (bits 17-19)."""
 
     total_time_min: int = 0
-    """Total programme time in minutes (from DP 234 on dryers)."""
+    """Total programme time in minutes (from DP 239, CUSTOM_PROGRAM_CLEANING_TIME)."""
 
     @classmethod
     def from_raw(cls, raw: int, total_time_min: int | None = None) -> "ZeoDryerCustomMode":

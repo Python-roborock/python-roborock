@@ -465,8 +465,8 @@ async def test_get_custom_mode_washer_without_smart_clean_queries_only_dp222() -
     assert _published_query_protocols(channel) == [int(RoborockZeoProtocol.CUSTOM_PARAM_GET)]
 
 
-async def test_get_custom_mode_dryer_queries_dp234() -> None:
-    """Dryers pair DP 222 with DP 234 (TOTAL_TIME)."""
+async def test_get_custom_mode_dryer_queries_dp239() -> None:
+    """Dryers also read the custom-programme duration from DP 239."""
     channel = FakeChannel()
     api = ZeoApi(channel, model=_DRYER_MODEL)  # type: ignore[arg-type]
     raw = (
@@ -480,7 +480,7 @@ async def test_get_custom_mode_dryer_queries_dp234() -> None:
         build_a01_message(
             {
                 int(RoborockZeoProtocol.CUSTOM_PARAM_GET): raw,
-                int(RoborockZeoProtocol.TOTAL_TIME): 50,
+                int(RoborockZeoProtocol.CUSTOM_PROGRAM_CLEANING_TIME): 50,
             }
         )
     )
@@ -491,7 +491,7 @@ async def test_get_custom_mode_dryer_queries_dp234() -> None:
     assert custom.total_time_min == 50
     assert _published_query_protocols(channel) == [
         int(RoborockZeoProtocol.CUSTOM_PARAM_GET),
-        int(RoborockZeoProtocol.TOTAL_TIME),
+        int(RoborockZeoProtocol.CUSTOM_PROGRAM_CLEANING_TIME),
     ]
 
 

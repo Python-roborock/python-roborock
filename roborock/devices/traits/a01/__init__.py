@@ -688,22 +688,20 @@ class ZeoApi(A01Api[RoborockZeoProtocol]):
     async def get_custom_mode(self) -> ZeoCustomMode | ZeoDryerCustomMode | None:
         """Query and decode the current custom programme (DP 222).
 
-        The paired duration is model-dependent: dryers report it on DP 234
-        (``TOTAL_TIME``), while washers report it on DP 239
-        (``CUSTOM_PROGRAM_CLEANING_TIME``) only when smart-clean is supported.
-        Querying a DP the device will not answer would stall the query until
-        it times out, so only applicable DPs are requested.
+        The custom-programme duration (``totalTimeMin``) comes from DP 239
+        (``CUSTOM_PROGRAM_CLEANING_TIME``) for both washers and dryers, and is
+        only loaded when the model supports smart clean. Other devices only
+        have DP 222; querying an unsupported DP would stall the query until it
+        times out, so only applicable DPs are requested.
         """
         protocols = [RoborockZeoProtocol.CUSTOM_PARAM_GET]
-        if is_dryer(self._model):
-            protocols.append(RoborockZeoProtocol.TOTAL_TIME)
-        elif supports_smart_clean(self._model):
+        if supports_smart_clean(self._model):
             protocols.append(RoborockZeoProtocol.CUSTOM_PROGRAM_CLEANING_TIME)
         result = await self.query_values(protocols)
         raw = result.get(RoborockZeoProtocol.CUSTOM_PARAM_GET)
         if raw is None:
             return None
-        total_time = result.get(protocols[1]) if len(protocols) > 1 else None
+        total_time = result.get(RoborockZeoProtocol.CUSTOM_PROGRAM_CLEANING_TIME)
         try:
             raw_int = int(raw)
         except (TypeError, ValueError):
