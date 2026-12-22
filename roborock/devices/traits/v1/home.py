@@ -37,6 +37,14 @@ _LOGGER = logging.getLogger(__name__)
 
 MAP_SLEEP = 3
 
+_RECOVERY_ALLOWED_STATES = frozenset(
+    {
+        RoborockStateCode.idle,
+        RoborockStateCode.charging,
+        RoborockStateCode.charging_complete,
+    }
+)
+
 
 class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
     """Trait that represents a full view of the home layout."""
@@ -77,6 +85,84 @@ class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
         self._discovery_completed = False
         self._home_map_info: dict[int, CombinedMapInfo] | None = None
         self._home_map_content: dict[int, MapContent] | None = None
+        self._map_recovery_attempted = False
+        self._map_recovery_state: str | None = None
+        self._map_refresh_pending = False
+
+    def _sync_recovery_state(self) -> None:
+        """Reset the recovery guard when a map is present or the device state changes."""
+        if self._status_trait.map_present != 0 or self._status_trait.state_name != self._map_recovery_state:
+            self._map_recovery_attempted = False
+
+    def _can_recover_missing_map(self) -> bool:
+        """Return True when the device is in an idle or charging state safe for recovery."""
+        return self._status_trait.state in _RECOVERY_ALLOWED_STATES
+
+    def _get_recovery_map_flag(self) -> int | None:
+        """Return the map flag to reload when the device reports no map present."""
+        if (current_map := self._maps_trait.current_map) is not None:
+            return current_map
+        # Treat a known map list as authoritative; only fall back to the home cache when unavailable.
+        if (map_infos := self._maps_trait.map_info) is not None:
+            return map_infos[0].map_flag if len(map_infos) == 1 else None
+        if (home_map_info := self._home_map_info) and len(home_map_info) == 1:
+            return next(iter(home_map_info))
+        return None
+
+    async def _load_map(self, map_flag: int) -> None:
+        """Send LOAD_MULTI_MAP for map_flag and wait for it to become active."""
+        _LOGGER.debug("Loading map %s", map_flag)
+        try:
+            await self._maps_trait.set_current_map(map_flag)
+        except RoborockInvalidStatus as ex:
+            # Device is in a state that forbids map switching. Translate to
+            # "busy" so callers can fall back to refreshing the current map only.
+            raise RoborockDeviceBusy("Cannot switch maps right now (device action locked)") from ex
+        await asyncio.sleep(MAP_SLEEP)
+
+    async def _async_reload_missing_map(self) -> bool:
+        """Reload a known map when map_present == 0 in an allowed state."""
+        self._sync_recovery_state()
+        if self._status_trait.map_present != 0 or self._map_recovery_attempted or not self._can_recover_missing_map():
+            return False
+
+        map_flag = self._get_recovery_map_flag()
+        if map_flag is None and self._maps_trait.map_info is None:
+            await self._maps_trait.refresh()
+            map_flag = self._get_recovery_map_flag()
+        if map_flag is None:
+            return False
+
+        self._map_recovery_attempted = True
+        self._map_recovery_state = self._status_trait.state_name
+        _LOGGER.debug("Vacuum reports map_present=0; reloading map flag %s", map_flag)
+        await self._load_map(map_flag)
+        return True
+
+    async def recover_missing_map(self) -> bool:
+        """Recover when an idle or charging vacuum reports no active map.
+
+        Returns True if missing-map recovery ran or a pending post-recovery
+        refresh was retried, or False when no recovery action was needed or
+        possible.
+        """
+        self._sync_recovery_state()
+        if self._map_refresh_pending and self._status_trait.map_present != 0:
+            await self.refresh()
+            return True
+
+        self._map_refresh_pending = False
+        if not await self._async_reload_missing_map():
+            return False
+
+        try:
+            await self.refresh()
+        except RoborockException:
+            self._map_refresh_pending = True
+            self._sync_recovery_state()
+            raise
+        self._sync_recovery_state()
+        return True
 
     async def discover_home(self) -> None:
         """Iterate through all maps to discover rooms and cache them.
@@ -110,16 +196,31 @@ class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
             raise RoborockDeviceBusy("Cannot perform home discovery while the device is cleaning")
 
         await self._maps_trait.refresh()
+        preloaded_map_flag: int | None = None
+        if (
+            self._maps_trait.current_map_info is None
+            and self._status_trait.map_present == 0
+            and not self._map_recovery_attempted
+            and self._can_recover_missing_map()
+            and (recovery_flag := self._get_recovery_map_flag()) is not None
+        ):
+            self._map_recovery_attempted = True
+            self._map_recovery_state = self._status_trait.state_name
+            _LOGGER.debug("Vacuum reports map_present=0 during discovery; reloading map flag %s", recovery_flag)
+            await self._load_map(recovery_flag)
+            preloaded_map_flag = recovery_flag
+
         if self._maps_trait.current_map_info is None:
             _LOGGER.debug("Cannot perform home discovery without current map info")
             self._discovery_completed = True
             await self._update_home_cache({}, {})
             return
 
-        home_map_info, home_map_content = await self._build_home_map_info()
+        home_map_info, home_map_content = await self._build_home_map_info(preloaded_map_flag=preloaded_map_flag)
         _LOGGER.debug("Home discovery complete, caching data for %d maps", len(home_map_info))
         self._discovery_completed = True
         await self._update_home_cache(home_map_info, home_map_content)
+        self._sync_recovery_state()
 
     async def _refresh_map_info(self, map_info: MultiMapsListMapInfo) -> CombinedMapInfo:
         """Collect room data for a specific map and return CombinedMapInfo."""
@@ -150,7 +251,9 @@ class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
             raw_api_response=self._map_content.raw_api_response,
         )
 
-    async def _build_home_map_info(self) -> tuple[dict[int, CombinedMapInfo], dict[int, MapContent]]:
+    async def _build_home_map_info(
+        self, *, preloaded_map_flag: int | None = None
+    ) -> tuple[dict[int, CombinedMapInfo], dict[int, MapContent]]:
         """Perform the actual discovery and caching of home map info and content."""
         home_map_info: dict[int, CombinedMapInfo] = {}
         home_map_content: dict[int, MapContent] = {}
@@ -165,16 +268,20 @@ class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
         )
         _LOGGER.debug("Building home cache for maps: %s", [mi.map_flag for mi in sorted_map_infos])
         for map_info in sorted_map_infos:
-            # We need to load each map to get its room data
-            if len(sorted_map_infos) > 1:
-                _LOGGER.debug("Loading map %s", map_info.map_flag)
-                try:
-                    await self._maps_trait.set_current_map(map_info.map_flag)
-                except RoborockInvalidStatus as ex:
-                    # Device is in a state that forbids map switching. Translate to
-                    # "busy" so callers can fall back to refreshing the current map only.
-                    raise RoborockDeviceBusy("Cannot switch maps right now (device action locked)") from ex
-                await asyncio.sleep(MAP_SLEEP)
+            # We need to load each map to get its room data, or reload the single
+            # map if the device reports no active map while idle/charging.
+            should_recover_single = (
+                len(sorted_map_infos) == 1
+                and self._status_trait.map_present == 0
+                and not self._map_recovery_attempted
+                and self._can_recover_missing_map()
+                and map_info.map_flag != preloaded_map_flag
+            )
+            if should_recover_single:
+                self._map_recovery_attempted = True
+                self._map_recovery_state = self._status_trait.state_name
+            if len(sorted_map_infos) > 1 or should_recover_single:
+                await self._load_map(map_info.map_flag)
 
             map_content = await self._refresh_map_content()
             home_map_content[map_info.map_flag] = map_content
@@ -196,26 +303,37 @@ class HomeTrait(RoborockBase, common.V1TraitMixin, TraitUpdateListener):
             # then we'll fall through below to refresh the current map only.
             try:
                 await self.discover_home()
+                self._map_refresh_pending = False
                 return
             except RoborockDeviceBusy:
                 _LOGGER.debug("Cannot refresh home data while device is busy cleaning")
 
-        # Refresh the list of map names/info
-        await self._maps_trait.refresh()
-        if (current_map_info := self._maps_trait.current_map_info) is None or (
-            map_flag := self._maps_trait.current_map
-        ) is None:
-            _LOGGER.debug("Cannot refresh home data without current map info")
-            self._notify_update()
-            return
+        reloaded_missing_map = await self._async_reload_missing_map()
 
-        # Refresh the map content to ensure we have the latest image and object positions
-        new_map_content = await self._refresh_map_content()
-        # Refresh the current map's room data
-        combined_map_info = await self._refresh_map_info(current_map_info)
-        await self._update_current_map(
-            map_flag, combined_map_info, new_map_content, update_cache=self._discovery_completed
-        )
+        try:
+            # Refresh the list of map names/info
+            await self._maps_trait.refresh()
+            if (current_map_info := self._maps_trait.current_map_info) is None or (
+                map_flag := self._maps_trait.current_map
+            ) is None:
+                _LOGGER.debug("Cannot refresh home data without current map info")
+                self._notify_update()
+                return
+
+            # Refresh the map content to ensure we have the latest image and object positions
+            new_map_content = await self._refresh_map_content()
+            # Refresh the current map's room data
+            combined_map_info = await self._refresh_map_info(current_map_info)
+            await self._update_current_map(
+                map_flag, combined_map_info, new_map_content, update_cache=self._discovery_completed
+            )
+        except RoborockException:
+            if reloaded_missing_map:
+                self._map_refresh_pending = True
+            self._sync_recovery_state()
+            raise
+        self._map_refresh_pending = False
+        self._sync_recovery_state()
 
     def add_update_listener(self, callback: Callable[[], None]) -> Callable[[], None]:
         """Register a callback when the trait has been updated.
