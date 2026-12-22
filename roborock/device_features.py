@@ -927,6 +927,7 @@ _CLEAN_FLUID_AUTO_DELIVERY_DOCK_TYPES = {
     RoborockDockTypeCode.f1s_dock,
     RoborockDockTypeCode.o7h_dock,
     RoborockDockTypeCode.k1s_dock,
+    RoborockDockTypeCode.f2r_dock,
 }
 
 _CLEAN_FLUID_AUTO_DELIVERY_AM_DOCK_TYPES = {
