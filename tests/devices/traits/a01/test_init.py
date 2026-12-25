@@ -674,3 +674,14 @@ async def test_zeo_api_set_value(zeo_api: ZeoApi, fake_channel: FakeChannel):
     # A01 protocol expects values to be strings in the dps dict
     assert payload_data["dps"] == {"204": "standard"}
     assert "t" in payload_data
+
+
+async def test_zeo_values_preserve_door_lock_fault_code(zeo_api: ZeoApi, fake_channel: FakeChannel):
+    """A DP 219 push keeps the fault code in values rather than collapsing it to bool."""
+    force_load_response = {int(dp): 0 for dp in build_force_load_dp_list(None)}
+    fake_channel.response_queue.append(build_a01_message(force_load_response))
+    await zeo_api.start()
+
+    fake_channel.notify_subscribers(build_a01_message({219: 4}))
+
+    assert zeo_api.values[RoborockZeoProtocol.DOORLOCK_STATE] == 4
