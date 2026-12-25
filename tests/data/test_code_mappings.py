@@ -19,6 +19,7 @@ from roborock.data.v1.v1_code_mappings import (
     RoborockStartType,
     RoborockStateCode,
 )
+from roborock.data.zeo.zeo_code_mappings import ZeoDryerStartError
 
 
 def test_from_code() -> None:
@@ -285,3 +286,15 @@ def test_roborock_state_code_g20s_ultra_and_g30_space(
         assert state.value == code
         assert state.display_name == expected_member.name
     assert "Missing RoborockStateCode" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (7, "dryer_door_lock_failed"),
+        (8, "dryer_network_fail"),
+    ],
+)
+def test_zeo_dryer_start_error_codes(code: int, name: str) -> None:
+    """DP 265 code 7 is the dryer door lock failure; code 8 is the network failure."""
+    assert ZeoDryerStartError(code).name == name
