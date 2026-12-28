@@ -171,6 +171,7 @@ class YXCleanType(RoborockModeEnum):
     VACUUM = "vacuum", 2  # onlysweep
     MOP = "mop", 3  # onlymop
     CUSTOMIZED = "customized", 4  # custom mode
+    VAC_THEN_MOP = "vac_then_mop", 6  # sweepmop
 
 
 class YXDeviceState(RoborockModeEnum):

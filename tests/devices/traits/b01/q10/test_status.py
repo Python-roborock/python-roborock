@@ -299,3 +299,9 @@ def test_clean_count_mode(q10_api: Q10PropertiesApi, code: int | None, expected:
     if code is not None:
         q10_api.status.update_from_dps({B01_Q10_DP.CLEAN_COUNT: code})
     assert q10_api.status.clean_count_mode is expected
+
+
+def test_clean_mode_vac_then_mop(q10_api: Q10PropertiesApi) -> None:
+    """Test a dpCleanMode of 6 (vac then mop) decodes to a clean mode."""
+    q10_api.status.update_from_dps({B01_Q10_DP.CLEAN_MODE: 6})
+    assert q10_api.status.clean_mode is YXCleanType.VAC_THEN_MOP
