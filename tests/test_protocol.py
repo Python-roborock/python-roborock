@@ -53,3 +53,44 @@ def test_decoder_split_padding_variable():
 
     assert len(decoded2) == 1
     assert decoded2[0].payload == b"test_payload"
+
+
+@pytest.mark.parametrize(
+    ("version", "nonces"),
+    [
+        (b"1.0", {}),
+        (b"L01", {"connect_nonce": 123, "ack_nonce": 456}),
+    ],
+)
+def test_decoder_message_split_at_any_offset(version: bytes, nonces: dict[str, int]):
+    """A message that arrives in two chunks is decoded once, with its payload."""
+    encoder = create_local_encoder(TEST_LOCAL_KEY, **nonces)
+    msg = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=b"test_payload",
+        version=version,
+        seq=1,
+        random=123,
+    )
+    encoded = encoder(msg)
+
+    for split in range(1, len(encoded)):
+        decoder = create_local_decoder(TEST_LOCAL_KEY, **nonces)
+        decoded = decoder(encoded[:split]) + decoder(encoded[split:])
+        assert [message.payload for message in decoded] == [b"test_payload"], f"split at {split}"
+
+
+def test_decoder_second_message_split_after_header():
+    """The first message is decoded while the second one waits for its payload."""
+    encoder = create_local_encoder(TEST_LOCAL_KEY)
+    decoder = create_local_decoder(TEST_LOCAL_KEY)
+    first = encoder(RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=b"first"))
+    second = encoder(RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=b"second"))
+    # 4 bytes of length prefix and the 17-byte header of the second message
+    split = len(first) + 21
+
+    decoded = decoder((first + second)[:split])
+    assert [message.payload for message in decoded] == [b"first"]
+
+    decoded = decoder((first + second)[split:])
+    assert [message.payload for message in decoded] == [b"second"]
