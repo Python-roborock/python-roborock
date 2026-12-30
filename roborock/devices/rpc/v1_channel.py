@@ -74,6 +74,7 @@ class RpcStrategy:
     encoder: Callable[[RequestMessage], RoborockMessage]
     decoder: Callable[[RoborockMessage], ResponseMessage | MapResponse | None]
     health_manager: HealthManager | None = None
+    secondary_listeners: CallbackList[RoborockMessage] | None = None
 
 
 class RpcChannel(V1RpcChannel):
@@ -138,6 +139,8 @@ class RpcChannel(V1RpcChannel):
         message = strategy.encoder(request)
 
         def find_response(response_message: RoborockMessage) -> None:
+            if future.done():
+                return
             try:
                 decoded = strategy.decoder(response_message)
             except RoborockException as ex:
@@ -153,6 +156,11 @@ class RpcChannel(V1RpcChannel):
                     future.set_result(decoded.data)
 
         unsub = await strategy.channel.subscribe(find_response)
+        unsub_secondary = (
+            strategy.secondary_listeners.add_callback(find_response)
+            if strategy.secondary_listeners is not None
+            else None
+        )
         try:
             await strategy.channel.publish(message)
             result = await asyncio.wait_for(future, timeout=_TIMEOUT)
@@ -163,6 +171,8 @@ class RpcChannel(V1RpcChannel):
             raise RoborockException(f"Command timed out after {_TIMEOUT}s") from ex
         finally:
             unsub()
+            if unsub_secondary is not None:
+                unsub_secondary()
         if strategy.health_manager:
             await strategy.health_manager.on_success()
         return result
@@ -242,6 +252,7 @@ class V1Channel(Channel):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_network_info_refresh: datetime.datetime | None = None
         self._dps_listeners = CallbackList[dict[RoborockDataProtocol, Any]](self._logger)
+        self._mqtt_rpc_listeners = CallbackList[RoborockMessage](self._logger)
 
     @property
     def is_connected(self) -> bool:
@@ -312,6 +323,7 @@ class V1Channel(Channel):
             channel=self._local_channel,
             encoder=self._local_encoder,
             decoder=decode_rpc_response,
+            secondary_listeners=self._mqtt_rpc_listeners,
         )
 
     def _local_encoder(self, x: RequestMessage) -> RoborockMessage:
@@ -536,6 +548,8 @@ class V1Channel(Channel):
         self._logger.debug("V1Channel received MQTT message (seq=%s, protocol=%s)", message.seq, message.protocol)
         if self._callback:
             self._callback(message)
+        if message.protocol == RoborockMessageProtocol.RPC_RESPONSE and message.payload:
+            self._mqtt_rpc_listeners(message)
         try:
             datapoints = decode_data_protocol_message(message)
         except RoborockException as e:

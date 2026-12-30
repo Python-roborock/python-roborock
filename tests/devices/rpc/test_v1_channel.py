@@ -969,3 +969,104 @@ async def test_camera_decode_failure_does_not_log_payload(
         assert secret not in caplog.text
     finally:
         unsubscribe()
+
+
+async def test_v1_channel_local_command_resolved_by_mqtt_response(
+    v1_channel: V1Channel,
+    rpc_channel: V1RpcChannel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+) -> None:
+    """A local RPC resolves when the device sends the matching reply over MQTT."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    unsub = await v1_channel.subscribe(Mock())
+    try:
+        mqtt_published_before = len(mock_mqtt_channel.published_messages)
+
+        async def reply_over_mqtt(message: RoborockMessage) -> None:
+            mock_mqtt_channel.notify_subscribers(TEST_RESPONSE)
+
+        mock_local_channel.publish_handler = reply_over_mqtt
+
+        result = await rpc_channel.send_command(
+            RoborockCommand.GET_STATUS,
+            response_type=StatusV2,
+        )
+
+        assert result.state == RoborockStateCode.cleaning
+        assert len(mock_local_channel.published_messages) == 1
+        assert len(mock_mqtt_channel.published_messages) == mqtt_published_before
+    finally:
+        unsub()
+
+
+async def test_v1_channel_local_command_duplicate_reply_on_both_channels(
+    v1_channel: V1Channel,
+    rpc_channel: V1RpcChannel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+    warning_caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Receiving the same RPC reply on both MQTT and local does not fail."""
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    unsub = await v1_channel.subscribe(Mock())
+    try:
+
+        async def reply_on_both(message: RoborockMessage) -> None:
+            mock_mqtt_channel.notify_subscribers(TEST_RESPONSE)
+            mock_local_channel.notify_subscribers(TEST_RESPONSE)
+
+        mock_local_channel.publish_handler = reply_on_both
+
+        result = await rpc_channel.send_command(
+            RoborockCommand.GET_STATUS,
+            response_type=StatusV2,
+        )
+
+        assert result.state == RoborockStateCode.cleaning
+        assert not warning_caplog.records
+    finally:
+        unsub()
+
+
+async def test_v1_channel_local_command_ignores_non_rpc_and_empty_mqtt_frames(
+    v1_channel: V1Channel,
+    rpc_channel: V1RpcChannel,
+    mock_mqtt_channel: FakeChannel,
+    mock_local_channel: FakeChannel,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Empty or non-RPC MQTT frames do not collide with or decode for local RPCs."""
+    caplog.set_level(logging.DEBUG)
+    mock_mqtt_channel.response_queue.append(TEST_NETWORK_INFO_RESPONSE)
+    unsub = await v1_channel.subscribe(Mock())
+    try:
+        caplog.clear()
+
+        async def send_unrelated_mqtt_then_local(message: RoborockMessage) -> None:
+            mock_mqtt_channel.notify_subscribers(
+                RoborockMessage(
+                    protocol=RoborockMessageProtocol.RPC_RESPONSE,
+                    payload=None,
+                    seq=12346,
+                )
+            )
+            mock_mqtt_channel.notify_subscribers(
+                RoborockMessage(
+                    protocol=RoborockMessageProtocol.MAP_RESPONSE,
+                    payload=b"binary-map-payload",
+                )
+            )
+            mock_local_channel.notify_subscribers(TEST_RESPONSE)
+
+        mock_local_channel.publish_handler = send_unrelated_mqtt_then_local
+
+        result = await rpc_channel.send_command(
+            RoborockCommand.GET_STATUS,
+            response_type=StatusV2,
+        )
+
+        assert result.state == RoborockStateCode.cleaning
+        assert "Exception while decoding message" not in caplog.text
+    finally:
+        unsub()
