@@ -2,6 +2,19 @@
 
 <!-- version list -->
 
+## v7.42.4 (2026-12-30)
+
+### Bug Fixes
+
+- Raise RoborockException on non-object A01 and B01 JSON payloads
+  ([#1104](https://github.com/Python-roborock/python-roborock/pull/1104),
+  [`c38b4b7`](https://github.com/Python-roborock/python-roborock/commit/c38b4b73aca3df716514db628ea5f8fcb6fd43eb))
+
+- Raise RoborockException on non-UTF-8 A01 and B01 payloads
+  ([#1104](https://github.com/Python-roborock/python-roborock/pull/1104),
+  [`c38b4b7`](https://github.com/Python-roborock/python-roborock/commit/c38b4b73aca3df716514db628ea5f8fcb6fd43eb))
+
+
 ## v7.42.3 (2026-12-30)
 
 ### Bug Fixes
