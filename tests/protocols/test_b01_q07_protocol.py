@@ -7,13 +7,15 @@ from collections.abc import Generator
 
 import pytest
 from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
+from Crypto.Util.Padding import pad, unpad
 from freezegun import freeze_time
 from syrupy import SnapshotAssertion
 
 from roborock.protocols.b01_q7_protocol import (
+    Q7DevicePush,
     Q7RequestMessage,
     create_map_response_assembler,
+    decode_device_push,
     decode_rpc_response,
     encode_mqtt_payload,
 )
@@ -184,3 +186,49 @@ def test_map_response_assembler_ignores_non_matching_messages(message: RoborockM
     """Non-B01, non-map, or empty messages are ignored."""
     assembler = create_map_response_assembler()
     assert assembler(message) is None
+
+
+def _b01_response(dps: dict[str, object]) -> RoborockMessage:
+    """Build a B01 RPC_RESPONSE carrying the given datapoints."""
+    payload = pad(json.dumps({"dps": dps}).encode(), AES.block_size)
+    return RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=payload, version=b"B01")
+
+
+def test_decode_device_push() -> None:
+    """A ``*.post`` message with params is decoded as a device push."""
+    message = _b01_response({"10001": json.dumps({"method": "prop.post", "params": {"status": 5}})})
+
+    assert decode_device_push(message) == Q7DevicePush(method="prop.post", params={"status": 5})
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(
+            RoborockMessage(protocol=RoborockMessageProtocol.RPC_REQUEST, payload=b"x", version=b"B01"),
+            id="not-a-response",
+        ),
+        pytest.param(
+            RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=b"x", version=b"A01"),
+            id="other-protocol-version",
+        ),
+        pytest.param(
+            RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=b"not json", version=b"B01"),
+            id="undecodable-payload",
+        ),
+        pytest.param(_b01_response({"10001": 5}), id="non-string-datapoint"),
+        pytest.param(_b01_response({"10001": "not json"}), id="invalid-inner-json"),
+        pytest.param(_b01_response({"10001": json.dumps([1, 2])}), id="inner-not-an-object"),
+        pytest.param(
+            _b01_response({"10001": json.dumps({"msgId": "1", "code": 0, "data": {"status": 5}})}),
+            id="command-response",
+        ),
+        pytest.param(
+            _b01_response({"10001": json.dumps({"method": "prop.post", "params": [1]})}),
+            id="params-not-an-object",
+        ),
+    ],
+)
+def test_decode_device_push_ignores_other_messages(message: RoborockMessage) -> None:
+    """Anything that is not a well-formed ``*.post`` push decodes to ``None``."""
+    assert decode_device_push(message) is None

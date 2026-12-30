@@ -274,7 +274,7 @@ def test_get_device_info_product_nickname(monkeypatch: pytest.MonkeyPatch, model
 
 @pytest.fixture
 def q7_fake_channel() -> FakeQ7Channel:
-    """A plaintext mock for the Q7 RPC and map channels."""
+    """A plaintext mock for the Q7 RPC, map and device-push channels."""
     return FakeQ7Channel()
 
 
@@ -294,7 +294,7 @@ def q7_api(q7_fake_channel: FakeQ7Channel) -> Q7PropertiesApi:
         product_id="product-id-q7",
         sn="testsn012345",
     )
-    return create_q7_api(product, device, q7_fake_channel, q7_fake_channel)
+    return create_q7_api(product, device, q7_fake_channel, q7_fake_channel, q7_fake_channel)
 
 
 def _mock_device(monkeypatch: pytest.MonkeyPatch, q7_api: Q7PropertiesApi | None) -> SimpleNamespace:
