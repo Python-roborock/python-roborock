@@ -165,7 +165,7 @@ class ZeoRinse(RoborockEnum):
 
 
 class ZeoSpin(RoborockEnum):
-    null = 0  # (not found in app bundle)
+    null = 0  # unused / reserved
     none = 1  # L1, 0 RPM
     very_low = 2  # L2, 400 RPM
     low = 3  # L3, 600 RPM
@@ -268,9 +268,9 @@ class ZeoDryerStartError(RoborockEnum):
     dryer_network_fail = 7  # Please check the dryer network connection.
 
 
-# The following are App-internal lookup tables.
+# The following are internal lookup tables.
 # They are NOT DP protocol enums — the device never receives these values.
-# They control how the official app adjusts recommended dosages or UI visibility.
+# They control recommended dosages or UI visibility.
 #
 # class Cleanser(RoborockEnum):
 #     detergent = 0
@@ -286,8 +286,8 @@ class ZeoDryerStartError(RoborockEnum):
 #     disinfectant = 2
 #     fragrance = 3
 #
-# The following are App UI state enums — internal state machines used by the
-# official app for page rendering and progress display.
+# The following are UI state enums — internal state machines used for page
+# rendering and progress display.
 #
 # class HomePageStatus(RoborockEnum):
 #     updating = 0
