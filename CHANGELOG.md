@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.42.3 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Ignore binary map frames in DPS decoder
+  ([#1118](https://github.com/Python-roborock/python-roborock/pull/1118),
+  [`77883c8`](https://github.com/Python-roborock/python-roborock/commit/77883c8c677eb4f7f9cd96146364be1bdae2b9b4))
+
+
 ## v7.42.2 (2026-12-30)
 
 ### Bug Fixes
