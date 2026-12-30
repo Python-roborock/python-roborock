@@ -2,6 +2,33 @@
 
 <!-- version list -->
 
+## v7.42.0 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Notify listeners and guard unloaded status in set_clean_then_mop
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Send VAC_THEN_MOP changes as one sequence request
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+### Features
+
+- **v1**: Add CleaningMode.VAC_THEN_MOP
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Add set_clean_then_mop and document how it relates to CleaningMode
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Expose clean-then-mop status from the device
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+
 ## v7.41.0 (2026-12-13)
 
 ### Features
