@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.42.2 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Convert V1 consumable DPS remaining-life percentages to work time
+  ([#1099](https://github.com/Python-roborock/python-roborock/pull/1099),
+  [`d0fec6f`](https://github.com/Python-roborock/python-roborock/commit/d0fec6fee7f09111e86d55f906ee8f18b0f419fe))
+
+
 ## v7.42.1 (2026-12-30)
 
 ### Bug Fixes
