@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.42.1 (2026-12-30)
+
+### Bug Fixes
+
+- **a01**: Return partial query responses
+  ([#1080](https://github.com/Python-roborock/python-roborock/pull/1080),
+  [`8fd2d60`](https://github.com/Python-roborock/python-roborock/commit/8fd2d6040f13f8834a85fe913e8f6eabc34b7cd6))
+
+
 ## v7.42.0 (2026-12-30)
 
 ### Bug Fixes
