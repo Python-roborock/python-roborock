@@ -1,5 +1,6 @@
 """Tests for the Device class."""
 
+import json
 import pathlib
 from collections.abc import Callable
 from typing import Any
@@ -8,7 +9,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from syrupy import SnapshotAssertion
 
-from roborock.data import HomeData, NetworkInfo, StatusV2, UserData
+from roborock.data import HomeData, NetworkInfo, RoborockInCleaning, RoborockStateCode, StatusV2, UserData
 from roborock.devices.cache import DeviceCache, DeviceCacheData, InMemoryCache, NoCache
 from roborock.devices.device import RoborockDevice
 from roborock.devices.rpc.v1_channel import V1Channel
@@ -291,3 +292,125 @@ async def test_connect_retries_after_transient_start_failure() -> None:
     assert device.is_connected
 
     await device.close()
+
+
+async def test_v1_device_rpc_notification_updates_status_without_touching_consumables() -> None:
+    """MQTT DPS 102 notifications update StatusTrait end-to-end and leave ConsumableTrait untouched."""
+    duid = HOME_DATA.devices[0].duid
+
+    mqtt_channel = FakeChannel()
+    await mqtt_channel.connect()
+    local_channel = FakeChannel()
+    local_session = Mock(spec=LocalSession, return_value=local_channel)
+
+    cache = InMemoryCache()
+    device_cache = DeviceCache(duid, cache)
+    await device_cache.set(DeviceCacheData(network_info=NetworkInfo.from_dict(mock_data.NETWORK_INFO)))
+
+    v1_channel = V1Channel(
+        device_uid=duid,
+        security_data=SecurityData(endpoint="test_endpoint", nonce=b"test_nonce_16byt"),
+        mqtt_channel=mqtt_channel,  # type: ignore[arg-type]
+        local_session=local_session,
+        device_cache=device_cache,
+    )
+    rpc_channel = AsyncMock()
+    rpc_channel.send_command.side_effect = [
+        [mock_data.APP_GET_INIT_STATUS],
+        mock_data.STATUS,
+    ]
+    device = RoborockDevice(
+        device_info=HOME_DATA.devices[0],
+        product=HOME_DATA.products[0],
+        channel=v1_channel,
+        trait=v1.create(
+            duid,
+            HOME_DATA.products[0],
+            HOME_DATA,
+            rpc_channel,
+            AsyncMock(),
+            AsyncMock(),
+            AsyncMock(),
+            v1_channel.add_dps_listener,
+            AsyncMock(),
+            device_cache=device_cache,
+            region=USER_DATA.region,
+            add_rpc_notification_listener=v1_channel.add_rpc_notification_listener,
+        ),
+    )
+
+    await device.connect()
+    assert device.v1_properties is not None
+    device.v1_properties.consumables.main_brush_work_time = 12345
+
+    event_status = {
+        "t": 1797196474,
+        "dps": {
+            "102": json.dumps(
+                {
+                    "method": "event.status",
+                    "id": 79518579,
+                    "params": [
+                        {
+                            "state": 5,
+                            "battery": 88,
+                            "clean_time": 26,
+                            "clean_area": 367500,
+                            "in_cleaning": 1,
+                        }
+                    ],
+                }
+            )
+        },
+    }
+    mqtt_channel.notify_subscribers(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.RPC_RESPONSE,
+            payload=json.dumps(event_status).encode(),
+        )
+    )
+
+    assert device.v1_properties.status.state == RoborockStateCode.cleaning
+    assert device.v1_properties.status.battery == 88
+    assert device.v1_properties.status.clean_time == 26
+    assert device.v1_properties.status.clean_area == 367500
+    assert device.v1_properties.status.in_cleaning == RoborockInCleaning.global_clean_not_complete
+
+    # Legacy props with elapsed-second consumable work times must not alter ConsumableTrait.
+    props_push = {
+        "t": 1797196475,
+        "dps": {
+            "102": json.dumps(
+                {
+                    "method": "props",
+                    "id": 201368278,
+                    "params": {"battery": 87, "main_brush_work_time": 40},
+                }
+            )
+        },
+    }
+    mqtt_channel.notify_subscribers(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.RPC_RESPONSE,
+            payload=json.dumps(props_push).encode(),
+        )
+    )
+
+    assert device.v1_properties.status.battery == 87
+    assert device.v1_properties.consumables.main_brush_work_time == 12345
+
+    await device.close()
+
+    # After close(), notifications must no longer reach StatusTrait.
+    mqtt_channel.notify_subscribers(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.RPC_RESPONSE,
+            payload=json.dumps(
+                {
+                    "t": 1797196476,
+                    "dps": {"102": json.dumps({"method": "props", "id": 201368279, "params": {"battery": 50}})},
+                }
+            ).encode(),
+        )
+    )
+    assert device.v1_properties.status.battery == 87

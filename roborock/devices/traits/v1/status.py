@@ -1,7 +1,8 @@
 import asyncio
+import dataclasses
 import logging
 from functools import cached_property
-from typing import Any
+from typing import Any, TypeVar
 
 from roborock import (
     CleaningMode,
@@ -23,8 +24,10 @@ from roborock import (
     get_water_slide_mode_name,
     resolve_cleaning_mode,
 )
+from roborock.data.containers import RoborockBase
 from roborock.devices.traits.common import DpsDataConverter, TraitUpdateListener
 from roborock.exceptions import RoborockException
+from roborock.protocols.v1_protocol import RpcNotification
 from roborock.roborock_message import RoborockDataProtocol
 from roborock.roborock_typing import RoborockCommand
 
@@ -33,7 +36,9 @@ from .device_features import DeviceFeaturesTrait
 
 _LOGGER = logging.getLogger(__name__)
 
+_K = TypeVar("_K")
 _DPS_CONVERTER = DpsDataConverter.from_dataclass(StatusV2)
+_STATUS_FIELD_TYPES: dict[str, Any] = {field.name: field.type for field in dataclasses.fields(StatusV2)}
 
 # Delay before reading status back after a fan power or water mode push. The
 # robot never pushes the mop mode, so a read-back is needed to get it right.
@@ -43,16 +48,16 @@ _STATUS_REFRESH_DELAY = 1.0
 _WATER_MODE_CODES_KEPT = frozenset({WaterModes.CUSTOMIZED.code, WaterModes.SMART_MODE.code})
 
 
-def _drop_unresolvable_water_level(decoded_dps: dict[RoborockDataProtocol, Any]) -> dict[RoborockDataProtocol, Any]:
+def _drop_unresolvable_water_level(data: dict[_K, Any], key: _K) -> dict[_K, Any]:
     """Return the pushed data without a water code a water-slide device cannot name.
 
     Water-slide devices push legacy codes (201-203, 208) that get_status never
     returns. Only slider codes, off, smart water, smart mode and custom are kept.
     """
-    if RoborockDataProtocol.WATER_BOX_MODE not in decoded_dps:
-        return decoded_dps
+    if key not in data:
+        return data
     # The pushed value is raw JSON, so narrow it to an integer before resolving it.
-    raw = decoded_dps[RoborockDataProtocol.WATER_BOX_MODE]
+    raw = data[key]
     code: int | None = None
     if isinstance(raw, int) and not isinstance(raw, bool):
         code = raw
@@ -62,8 +67,24 @@ def _drop_unresolvable_water_level(decoded_dps: dict[RoborockDataProtocol, Any])
         except ValueError:
             code = None
     if code is not None and (code in _WATER_MODE_CODES_KEPT or get_water_slide_mode_name(code) is not None):
-        return decoded_dps
-    return {key: value for key, value in decoded_dps.items() if key != RoborockDataProtocol.WATER_BOX_MODE}
+        return data
+    return {k: v for k, v in data.items() if k != key}
+
+
+def _extract_status_fields(notification: RpcNotification) -> dict[str, Any] | None:
+    """Extract raw StatusV2 fields from a V1 JSON-RPC push notification."""
+    params = notification.params
+    if notification.method == "event.status":
+        props = params[0] if isinstance(params, list) and params else params
+        return props if isinstance(props, dict) else None
+    if notification.method == "props":
+        return params if isinstance(params, dict) else None
+    if notification.method == "event.error_code":
+        if isinstance(params, list) and params and isinstance(params[0], int) and not isinstance(params[0], bool):
+            return {"error_code": params[0]}
+        return None
+    _LOGGER.debug("Ignoring unsupported V1 RPC notification method: %s", notification.method)
+    return None
 
 
 class StatusTrait(StatusV2, common.V1TraitMixin, TraitUpdateListener):
@@ -234,8 +255,35 @@ class StatusTrait(StatusV2, common.V1TraitMixin, TraitUpdateListener):
         # Water-slide devices push legacy codes (e.g. 201-203, 208) while get_status
         # returns slider codes, so a pushed legacy code would overwrite the real value.
         if self._device_features_trait.is_water_slide_mode_supported:
-            decoded_dps = _drop_unresolvable_water_level(decoded_dps)
+            decoded_dps = _drop_unresolvable_water_level(decoded_dps, RoborockDataProtocol.WATER_BOX_MODE)
         if _DPS_CONVERTER.update_from_dps(self, decoded_dps):
+            self._notify_update()
+        if needs_read_back:
+            self._schedule_status_refresh()
+
+    def update_from_rpc_notification(self, notification: RpcNotification) -> None:
+        """Update the trait from a V1 JSON-RPC push notification (DPS 102).
+
+        Older V1 firmware (e.g. Roborock S6) pushes status changes via
+        ``event.status``, ``props``, and ``event.error_code`` notifications
+        instead of flat numeric DPS keys.
+        """
+        raw_fields = _extract_status_fields(notification)
+        if not raw_fields:
+            return
+        needs_read_back = "fan_power" in raw_fields or "water_box_mode" in raw_fields
+        if self._device_features_trait.is_water_slide_mode_supported:
+            raw_fields = _drop_unresolvable_water_level(raw_fields, "water_box_mode")
+        conversions = RoborockBase.convert_dict(
+            _STATUS_FIELD_TYPES,
+            {key: value for key, value in raw_fields.items() if value is not None},
+        )
+        changed = False
+        for field_name, value in conversions.items():
+            if getattr(self, field_name) != value:
+                setattr(self, field_name, value)
+                changed = True
+        if changed:
             self._notify_update()
         if needs_read_back:
             self._schedule_status_refresh()

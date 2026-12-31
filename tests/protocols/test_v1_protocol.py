@@ -17,9 +17,11 @@ from roborock.exceptions import RoborockException
 from roborock.protocol import Utils
 from roborock.protocols.v1_protocol import (
     RequestMessage,
+    RpcNotification,
     SecurityData,
     create_map_response_decoder,
     decode_data_protocol_message,
+    decode_rpc_notification,
     decode_rpc_response,
 )
 from roborock.roborock_message import RoborockDataProtocol, RoborockMessage, RoborockMessageProtocol
@@ -461,96 +463,77 @@ def test_decode_data_protocol_message_no_dps() -> None:
     assert decode_data_protocol_message(message) is None
 
 
-def test_decode_data_protocol_message_rpc_event_status() -> None:
-    """Test decoding a legacy V1 DPS 102 event.status push notification."""
-    inner = {
-        "method": "event.status",
-        "id": 79518579,
-        "params": [
-            {
-                "msg_ver": 2,
-                "msg_seq": 1657,
-                "state": 5,
-                "battery": 100,
-                "clean_time": 26,
-                "clean_area": 367500,
-                "error_code": 0,
-                "in_cleaning": 1,
-                "fan_power": 104,
-                "water_box_mode": 202,
-                "charge_status": 1,
-                "dry_status": 0,
-            }
-        ],
-    }
+def test_decode_data_protocol_message_ignores_rpc_notification() -> None:
+    """Test that decode_data_protocol_message ignores DPS 102 JSON-RPC notifications."""
+    inner = {"method": "event.status", "id": 79518579, "params": [{"state": 5, "battery": 100}]}
     payload = json.dumps({"t": 1797196474, "dps": {"102": json.dumps(inner)}}).encode()
-    message = RoborockMessage(
-        protocol=RoborockMessageProtocol.RPC_RESPONSE,
-        payload=payload,
-    )
-    assert decode_data_protocol_message(message) == {
-        RoborockDataProtocol.STATE: 5,
-        RoborockDataProtocol.BATTERY: 100,
-        RoborockDataProtocol.ERROR_CODE: 0,
-        RoborockDataProtocol.FAN_POWER: 104,
-        RoborockDataProtocol.WATER_BOX_MODE: 202,
-        RoborockDataProtocol.CHARGE_STATUS: 1,
-        RoborockDataProtocol.DRYING_STATUS: 0,
-    }
-
-
-def test_decode_data_protocol_message_rpc_props() -> None:
-    """Test decoding a legacy V1 DPS 102 props push notification."""
-    inner = {
-        "method": "props",
-        "id": 201368278,
-        "params": {"state": 5, "battery": 98, "fan_power": 104, "unknown_field": 1},
-    }
-    payload = json.dumps({"t": 1797196474, "dps": {"102": json.dumps(inner)}}).encode()
-    message = RoborockMessage(
-        protocol=RoborockMessageProtocol.RPC_RESPONSE,
-        payload=payload,
-    )
-    assert decode_data_protocol_message(message) == {
-        RoborockDataProtocol.STATE: 5,
-        RoborockDataProtocol.BATTERY: 98,
-        RoborockDataProtocol.FAN_POWER: 104,
-    }
-
-
-def test_decode_data_protocol_message_rpc_error_code() -> None:
-    """Test decoding a legacy V1 DPS 102 event.error_code push notification."""
-    inner = {"method": "event.error_code", "params": [10], "id": 416762008}
-    payload = json.dumps({"t": 1797196474, "dps": {"102": json.dumps(inner)}}).encode()
-    message = RoborockMessage(
-        protocol=RoborockMessageProtocol.RPC_RESPONSE,
-        payload=payload,
-    )
-    assert decode_data_protocol_message(message) == {
-        RoborockDataProtocol.ERROR_CODE: 10,
-    }
-
-
-@pytest.mark.parametrize(
-    "dps_102_value",
-    [
-        '{"method":"event.clean_complete","params":[],"id":123}',
-        '{"method":"event.status","params":[]}',
-        '{"method":"event.error_code","params":["not_an_int"]}',
-        '{"method":"event.error_code","params":[true]}',
-        "not valid json",
-        12345,
-        '["not", "a", "dict"]',
-    ],
-)
-def test_decode_data_protocol_message_rpc_push_ignored_cases(dps_102_value: object) -> None:
-    """Test that unsupported or malformed DPS 102 push values safely return None."""
-    payload = json.dumps({"t": 1797196474, "dps": {"102": dps_102_value}}).encode()
     message = RoborockMessage(
         protocol=RoborockMessageProtocol.RPC_RESPONSE,
         payload=payload,
     )
     assert decode_data_protocol_message(message) is None
+
+
+@pytest.mark.parametrize(
+    ("inner", "expected"),
+    [
+        (
+            {
+                "method": "event.status",
+                "id": 79518579,
+                "params": [{"state": 5, "battery": 100, "clean_time": 26, "clean_area": 367500, "in_cleaning": 1}],
+            },
+            RpcNotification(
+                method="event.status",
+                params=[{"state": 5, "battery": 100, "clean_time": 26, "clean_area": 367500, "in_cleaning": 1}],
+            ),
+        ),
+        (
+            {"method": "props", "id": 201368278, "params": {"state": 5, "battery": 98}},
+            RpcNotification(method="props", params={"state": 5, "battery": 98}),
+        ),
+        (
+            {"method": "event.error_code", "params": [10], "id": 416762008},
+            RpcNotification(method="event.error_code", params=[10]),
+        ),
+        (
+            {"method": "event.clean_complete", "params": [], "id": 123},
+            RpcNotification(method="event.clean_complete", params=[]),
+        ),
+    ],
+)
+def test_decode_rpc_notification(inner: dict[str, object], expected: RpcNotification) -> None:
+    """Test decoding V1 DPS 102 JSON-RPC push notifications."""
+    payload = json.dumps({"t": 1797196474, "dps": {"102": json.dumps(inner)}}).encode()
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=payload,
+    )
+    assert decode_rpc_notification(message) == expected
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        json.dumps({"t": 1797196474}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"121": 5}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": '{"id":20001,"result":[{"state":8}]}'}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": '{"id":20001,"error":{"code":-10007}}'}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": '{"method":"event.status","result":["ok"],"params":[]}'}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": '{"method":123,"params":[]}'}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": "not valid json"}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": 12345}}).encode(),
+        json.dumps({"t": 1797196474, "dps": {"102": '["not", "a", "dict"]'}}).encode(),
+    ],
+)
+def test_decode_rpc_notification_ignored_cases(payload: bytes | None) -> None:
+    """Test that non-notification or malformed DPS 102 messages return None."""
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=payload,
+    )
+    assert decode_rpc_notification(message) is None
 
 
 def test_decode_rpc_response_ignores_json_rpc_notification() -> None:
