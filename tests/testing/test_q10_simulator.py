@@ -124,6 +124,24 @@ async def test_clean_pause_resume_stop(q10_sim: Q10VacuumSimulator) -> None:
     assert json.loads(last_msg.payload.decode())["dps"] == {"121": 3, "138": 0}
 
 
+async def test_offline_sends_no_data(q10_sim: Q10VacuumSimulator) -> None:
+    """An offline simulator pushes no data points until it is back online."""
+    notified_messages: list[RoborockMessage] = []
+    q10_sim.set_online(False)
+    await q10_sim.mqtt_channel.subscribe(notified_messages.append)
+
+    q10_sim.push_dps({122: 50})
+    q10_sim.trigger_push_update()
+    assert notified_messages == []
+
+    q10_sim.set_online(True)
+    q10_sim.trigger_push_update()
+    assert [message.protocol for message in notified_messages] == [
+        RoborockMessageProtocol.DEVICE_ONLINE,
+        RoborockMessageProtocol.RPC_RESPONSE,
+    ]
+
+
 async def test_setters(q10_sim: Q10VacuumSimulator) -> None:
     """Test setting fan speed, water level, and sound volume."""
     notified_messages = []

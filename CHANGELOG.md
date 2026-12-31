@@ -2,6 +2,95 @@
 
 <!-- version list -->
 
+## v7.42.5 (2026-12-31)
+
+### Bug Fixes
+
+- Release resources when a connect is cancelled
+  ([#1109](https://github.com/Python-roborock/python-roborock/pull/1109),
+  [`46e60d9`](https://github.com/Python-roborock/python-roborock/commit/46e60d9b844c21ca157c7cdd681537792e07a353))
+
+
+## v7.42.4 (2026-12-30)
+
+### Bug Fixes
+
+- Raise RoborockException on non-object A01 and B01 JSON payloads
+  ([#1104](https://github.com/Python-roborock/python-roborock/pull/1104),
+  [`c38b4b7`](https://github.com/Python-roborock/python-roborock/commit/c38b4b73aca3df716514db628ea5f8fcb6fd43eb))
+
+- Raise RoborockException on non-UTF-8 A01 and B01 payloads
+  ([#1104](https://github.com/Python-roborock/python-roborock/pull/1104),
+  [`c38b4b7`](https://github.com/Python-roborock/python-roborock/commit/c38b4b73aca3df716514db628ea5f8fcb6fd43eb))
+
+
+## v7.42.3 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Ignore binary map frames in DPS decoder
+  ([#1118](https://github.com/Python-roborock/python-roborock/pull/1118),
+  [`77883c8`](https://github.com/Python-roborock/python-roborock/commit/77883c8c677eb4f7f9cd96146364be1bdae2b9b4))
+
+
+## v7.42.2 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Convert V1 consumable DPS remaining-life percentages to work time
+  ([#1099](https://github.com/Python-roborock/python-roborock/pull/1099),
+  [`d0fec6f`](https://github.com/Python-roborock/python-roborock/commit/d0fec6fee7f09111e86d55f906ee8f18b0f419fe))
+
+
+## v7.42.1 (2026-12-30)
+
+### Bug Fixes
+
+- **a01**: Return partial query responses
+  ([#1080](https://github.com/Python-roborock/python-roborock/pull/1080),
+  [`8fd2d60`](https://github.com/Python-roborock/python-roborock/commit/8fd2d6040f13f8834a85fe913e8f6eabc34b7cd6))
+
+
+## v7.42.0 (2026-12-30)
+
+### Bug Fixes
+
+- **v1**: Notify listeners and guard unloaded status in set_clean_then_mop
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Send VAC_THEN_MOP changes as one sequence request
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+### Features
+
+- **v1**: Add CleaningMode.VAC_THEN_MOP
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Add set_clean_then_mop and document how it relates to CleaningMode
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+- **v1**: Expose clean-then-mop status from the device
+  ([#1024](https://github.com/Python-roborock/python-roborock/pull/1024),
+  [`691772c`](https://github.com/Python-roborock/python-roborock/commit/691772cad082484a0a7ba68f060124b2bd95355e))
+
+
+## v7.41.0 (2026-12-13)
+
+### Features
+
+- Decode the cloud's online notice
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+- Track whether devices are online
+  ([#1094](https://github.com/Python-roborock/python-roborock/pull/1094),
+  [`48df363`](https://github.com/Python-roborock/python-roborock/commit/48df363495401c888dad254bc26af4cc607c1ce3))
+
+
 ## v7.40.1 (2026-12-12)
 
 ### Bug Fixes

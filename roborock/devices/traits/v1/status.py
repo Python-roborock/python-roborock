@@ -14,6 +14,7 @@ from roborock import (
     WaterModes,
     get_clean_modes,
     get_clean_routes,
+    get_clean_sequence_parameters,
     get_cleaning_mode_options,
     get_cleaning_mode_parameters,
     get_current_cleaning_mode,
@@ -83,6 +84,7 @@ class StatusTrait(StatusV2, common.V1TraitMixin, TraitUpdateListener):
     - Fan Speed
     - Water Mode
     - Mop Route
+    - Cleaning order (``seq_type``, reported as ``CleaningMode.VAC_THEN_MOP``)
 
     You should use the _options version of the attribute to know which are
     supported for your device (i.e. fan_speed_options)
@@ -184,6 +186,7 @@ class StatusTrait(StatusV2, common.V1TraitMixin, TraitUpdateListener):
             water_mode=self.water_box_mode,
             mop_mode=self.mop_mode,
             features=self._device_features_trait,
+            seq_type=self.seq_type,
         )
 
     @property
@@ -193,11 +196,40 @@ class StatusTrait(StatusV2, common.V1TraitMixin, TraitUpdateListener):
         return cleaning_mode.value
 
     async def set_cleaning_mode(self, cleaning_mode: str | CleaningMode) -> None:
-        """Set the preferred high-level cleaning mode for the device."""
-        await self.rpc_channel.send_command(
-            RoborockCommand.SET_CLEAN_MOTOR_MODE,
-            params=get_cleaning_mode_parameters(resolve_cleaning_mode(cleaning_mode), self._device_features_trait),
-        )
+        """Set the preferred high-level cleaning mode for the device.
+
+        On devices that support clean then mop, the cleaning order is part of the
+        mode. Like the app, a change that may touch the order is sent as a single
+        ``app_set_clean_sequence_type`` request, which carries the motor settings
+        too: it enables the order for ``CleaningMode.VAC_THEN_MOP`` and clears it
+        for the other modes, unless the device already reports it off.
+        ``CUSTOM`` and ``SMART_MODE`` only write the motor settings.
+        """
+        mode = resolve_cleaning_mode(cleaning_mode)
+        if not self._sets_clean_sequence(mode):
+            motor_params = get_cleaning_mode_parameters(mode, self._device_features_trait)
+            await self.rpc_channel.send_command(RoborockCommand.SET_CLEAN_MOTOR_MODE, params=motor_params)
+            return
+        sequence_params = get_clean_sequence_parameters(mode, self._device_features_trait)
+        await self.rpc_channel.send_command(RoborockCommand.APP_SET_CLEAN_SEQUENCE_TYPE, params=sequence_params)
+        # The request sets all of these at once, so listeners must see them change together.
+        self.fan_power = sequence_params["fan_power"]
+        self.water_box_mode = sequence_params["water_box_mode"]
+        if "mop_mode" in sequence_params:
+            self.mop_mode = sequence_params["mop_mode"]
+        self.seq_type = sequence_params["type"]
+        self._notify_update()
+
+    def _sets_clean_sequence(self, mode: CleaningMode) -> bool:
+        """Whether switching to ``mode`` goes through the cleaning order request."""
+        if not self._device_features_trait.is_clean_then_mop_mode_supported:
+            return False
+        # Their placeholder codes are not known to be accepted by the sequence request,
+        # and they are reported ahead of the order, so the order can stay as it is.
+        if mode in (CleaningMode.CUSTOM, CleaningMode.SMART_MODE):
+            return False
+        # An order that has not been loaded yet (None) may be on, so only a known 0 is skipped.
+        return mode == CleaningMode.VAC_THEN_MOP or self.seq_type != 0
 
     async def resolve_error(self, error_code: int | None = None) -> None:
         """Resolve an error, like tapping "Resolved" in the Roborock app.

@@ -80,8 +80,11 @@ def decode_rpc_response(message: RoborockMessage) -> dict[int, Any]:
 
     try:
         payload = json.loads(unpadded.decode())
-    except (json.JSONDecodeError, TypeError) as e:
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError) as e:
         raise RoborockException(f"Invalid A01 message payload: {e} for {message.payload!r}") from e
+
+    if not isinstance(payload, dict):
+        raise RoborockException(f"Invalid A01 message format: expected a JSON object for {message.payload!r}")
 
     datapoints = payload.get("dps", {})
     if not isinstance(datapoints, dict):

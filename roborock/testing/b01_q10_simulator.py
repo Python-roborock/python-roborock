@@ -195,6 +195,8 @@ class Q10VacuumSimulator(RoborockDeviceSimulator):
 
     def push_dps(self, dps_updates: dict[int, Any]) -> None:
         """Push a set of status datapoint changes to the client."""
+        if not self._is_online:
+            return
         payload = {
             "dps": {
                 str(k): ({str(sub_k): sub_v for sub_k, sub_v in v.items()} if isinstance(v, dict) and k == 101 else v)
