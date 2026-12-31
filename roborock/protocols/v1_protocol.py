@@ -158,7 +158,10 @@ class RpcNotification:
 
 def _decode_dps_message(message: RoborockMessage) -> dict[int, Any] | None:
     """Decode a V1 push message containing data protocol updates."""
-    if not message.payload:
+    if not message.payload or message.protocol in (
+        RoborockMessageProtocol.MAP_RESPONSE_PART,
+        RoborockMessageProtocol.MAP_RESPONSE,
+    ):
         return None
     try:
         payload = json.loads(message.payload.decode())

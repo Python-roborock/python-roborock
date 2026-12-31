@@ -7,10 +7,11 @@ from collections.abc import Generator
 
 import pytest
 from Crypto.Cipher import AES
-from Crypto.Util.Padding import unpad
+from Crypto.Util.Padding import pad, unpad
 from freezegun import freeze_time
 from syrupy import SnapshotAssertion
 
+from roborock.exceptions import RoborockException
 from roborock.protocols.b01_q7_protocol import (
     Q7RequestMessage,
     create_map_response_assembler,
@@ -184,3 +185,42 @@ def test_map_response_assembler_ignores_non_matching_messages(message: RoborockM
     """Non-B01, non-map, or empty messages are ignored."""
     assembler = create_map_response_assembler()
     assert assembler(message) is None
+
+
+def test_decode_rpc_response_invalid_utf8():
+    """Test decoding fails cleanly when the payload is not valid UTF-8.
+
+    A corrupt or mis-keyed payload decrypts to arbitrary bytes. Those bytes
+    must surface as a RoborockException like any other malformed payload,
+    not as a bare UnicodeDecodeError that callers do not expect.
+    """
+    # Properly padded, but the content is not decodable as UTF-8.
+    invalid_utf8 = b"\x8b\xff\xfe"
+    padding_length = 16 - (len(invalid_utf8) % 16)
+    padded_payload = invalid_utf8 + bytes([padding_length] * padding_length)
+
+    message = RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=padded_payload)
+
+    with pytest.raises(RoborockException, match="Invalid B01 message payload"):
+        decode_rpc_response(message)
+
+
+@pytest.mark.parametrize(
+    "json_payload",
+    [b"[]", b"null", b"1"],
+    ids=["list", "null", "number"],
+)
+def test_decode_rpc_response_non_object_json(json_payload: bytes):
+    """Test decoding fails cleanly when the payload is valid JSON but not an object.
+
+    json.loads accepts a list, null or a bare number. Reading 'dps' off such a
+    value raised a bare AttributeError, which callers catching RoborockException
+    do not handle.
+    """
+    message = RoborockMessage(
+        protocol=RoborockMessageProtocol.RPC_RESPONSE,
+        payload=pad(json_payload, AES.block_size),
+    )
+
+    with pytest.raises(RoborockException, match="Invalid B01 message format: expected a JSON object"):
+        decode_rpc_response(message)
