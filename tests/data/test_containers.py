@@ -56,6 +56,15 @@ class BoolFeatures(RoborockBase):
     is_ces_2022_supported: bool | None = None
 
 
+@dataclass
+class DigitFields(RoborockBase):
+    """Object with field names whose camelCase form is ambiguous to decamelize."""
+
+    base64: str | None = None
+    mobile_4g_feature: str | None = None
+    new_feature_info_2: int | None = None
+
+
 def test_simple_object() -> None:
     """Test serialization and deserialization of a simple object."""
 
@@ -306,6 +315,24 @@ def test_boolean_features() -> None:
         "my_flag_2_supported": False,
         "is_ces_2022_supported": True,
     }
+
+
+def test_roundtrip_field_names_with_digits() -> None:
+    """Exact field matches prevent digit-containing names from breaking on roundtrip."""
+    obj = DigitFields(base64="abc", mobile_4g_feature="esim", new_feature_info_2=7)
+    serialized = obj.as_dict()
+    assert serialized == {
+        "base64": "abc",
+        "mobile4GFeature": "esim",
+        "newFeatureInfo2": 7,
+    }
+    assert DigitFields.from_dict(serialized) == obj
+    snake_case = {
+        "base64": "abc",
+        "mobile_4g_feature": "esim",
+        "new_feature_info_2": 7,
+    }
+    assert DigitFields.from_dict(snake_case) == obj
 
 
 @pytest.mark.parametrize(
