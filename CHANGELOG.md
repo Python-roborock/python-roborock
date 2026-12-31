@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.42.5 (2026-12-31)
+
+### Bug Fixes
+
+- Release resources when a connect is cancelled
+  ([#1109](https://github.com/Python-roborock/python-roborock/pull/1109),
+  [`46e60d9`](https://github.com/Python-roborock/python-roborock/commit/46e60d9b844c21ca157c7cdd681537792e07a353))
+
+
 ## v7.42.4 (2026-12-30)
 
 ### Bug Fixes
