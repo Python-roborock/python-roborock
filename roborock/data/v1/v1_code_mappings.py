@@ -10,6 +10,7 @@ class RoborockFinishReason(RoborockEnum):
     cleanup_interrupted = 24  # Cleanup interrupted
     manual_interrupt_2 = 21
     manual_interrupt_12 = (29, "manual_interrupt")
+    manual_interrupt_13 = (13, "manual_interrupt")
     breakpoint = 32  # Could not continue cleaning
     breakpoint_2 = (33, "breakpoint")
     cleanup_interrupted_2 = (34, "cleanup_interrupted")
@@ -34,6 +35,10 @@ class RoborockFinishReason(RoborockEnum):
     area_unreachable_2 = (62, "area_unreachable")
     washing_error = 67  # Washing error
     back_to_wash_failure = 68  # Failed to return to the dock
+    finished_cleaning_6 = (78, "finished_cleaning")
+    finished_cleaning_7 = (79, "finished_cleaning")
+    finished_cleaning_8 = (80, "finished_cleaning")
+    finished_cleaning_9 = (81, "finished_cleaning")
     cleanup_interrupted_5 = (101, "cleanup_interrupted")
     breakpoint_4 = (102, "breakpoint")
     manual_interrupt_11 = (103, "manual_interrupt")
@@ -47,6 +52,9 @@ class RoborockFinishReason(RoborockEnum):
     patrol_fail = 115  # Cruise failed
     pet_patrol_success = 116  # Pet found
     pet_patrol_fail = 117  # Pet found failed
+    tidy_up_finished = 122  # Sorted
+    object_patrol_success = 135  # Item found
+    object_patrol_fail = 136  # Item not found
 
 
 class RoborockInCleaning(RoborockEnum):
@@ -140,6 +148,7 @@ class RoborockStartType(RoborockEnum):
     quick_start = 5
     voice_control = 13
     routines = 101
+    matter = 121
     alexa = 801
     google = 802
     ifttt = 803
@@ -158,6 +167,9 @@ class RoborockStartType(RoborockEnum):
     huawei = 905
     widget_launch = 820
     smart_watch = 821
+    voice_routine = 822
+    manual_routine = 823
+    scheduled_routine = 824
 
 
 class RoborockDssCodes(RoborockEnum):

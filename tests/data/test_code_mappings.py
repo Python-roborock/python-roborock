@@ -241,7 +241,7 @@ def test_dyad_clean_mode_unknown_code() -> None:
         (RoborockErrorCode, 57),
         (RoborockDockErrorCode, 9),
         (RoborockInCleaning, 5),
-        (RoborockFinishReason, 78),
+        (RoborockFinishReason, 999),
         (RoborockCleanType, 9),
         (RoborockStartType, 999),
     ],
@@ -249,6 +249,28 @@ def test_dyad_clean_mode_unknown_code() -> None:
 def test_v1_enum_unknown_code(enum_cls: type[RoborockEnum], code: int) -> None:
     """An unrecognized V1 code falls back to 'unknown' instead of the first member."""
     assert enum_cls(code).name == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("enum_cls", "code", "name"),
+    [
+        (RoborockStartType, 121, "matter"),
+        (RoborockStartType, 822, "voice_routine"),
+        (RoborockStartType, 823, "manual_routine"),
+        (RoborockStartType, 824, "scheduled_routine"),
+        (RoborockFinishReason, 13, "manual_interrupt"),
+        (RoborockFinishReason, 78, "finished_cleaning"),
+        (RoborockFinishReason, 79, "finished_cleaning"),
+        (RoborockFinishReason, 80, "finished_cleaning"),
+        (RoborockFinishReason, 81, "finished_cleaning"),
+        (RoborockFinishReason, 122, "tidy_up_finished"),
+        (RoborockFinishReason, 135, "object_patrol_success"),
+        (RoborockFinishReason, 136, "object_patrol_fail"),
+    ],
+)
+def test_v1_start_type_and_finish_reason_codes(enum_cls: type[RoborockEnum], code: int, name: str) -> None:
+    """Start types and finish reasons added for newer features decode by name."""
+    assert enum_cls(code).display_name == name
 
 
 @pytest.mark.parametrize(
