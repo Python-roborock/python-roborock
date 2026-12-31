@@ -225,9 +225,9 @@ class RoborockDevice(ABC, TraitsMixin):
                 await self.zeo.start()
             elif self.dyad is not None:
                 await self.dyad.start()
-        except RoborockException:
-            # Expected: start() can fail transiently. Unsubscribe before propagating
-            # so the retry by connect_loop() gets a clean channel.
+        except (RoborockException, asyncio.CancelledError):
+            # Transient start() failure, or close() cancelling a connect still in
+            # start(): unsubscribe before propagating so a retry gets a clean channel.
             unsub()
             raise
         except Exception:
