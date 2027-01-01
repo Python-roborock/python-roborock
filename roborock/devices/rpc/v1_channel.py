@@ -21,6 +21,7 @@ from roborock.exceptions import RoborockException
 from roborock.mqtt.health_manager import HealthManager
 from roborock.mqtt.session import MqttParams, MqttSession
 from roborock.protocols.v1_protocol import (
+    BlobResponse,
     CommandType,
     MapResponse,
     ParamsType,
@@ -168,6 +169,20 @@ class RpcChannel(V1RpcChannel):
         return result
 
 
+def _create_blob_decoder() -> Callable[[RoborockMessage], BlobResponse | ResponseMessage | None]:
+    """Create the decoder for one blob request, which also reports its rejection by the device."""
+    decode_blob = create_blob_response_decoder()
+
+    def _decode(message: RoborockMessage) -> BlobResponse | ResponseMessage | None:
+        if message.protocol != RoborockMessageProtocol.RPC_RESPONSE:
+            return decode_blob(message)
+        response = decode_rpc_response(message)
+        # A successful RPC response only acknowledges the request, the data follows as a blob.
+        return response if response.api_error else None
+
+    return _decode
+
+
 class BlobRpcChannel(V1RpcChannel):
     """RPC channel that adds the security envelope required for blob requests."""
 
@@ -299,8 +314,10 @@ class V1Channel(Channel):
     @property
     def blob_rpc_channel(self) -> V1RpcChannel:
         """Return the blob RPC channel used for fetching binary content."""
-        decoder = create_blob_response_decoder()
-        raw_blob_rpc_channel = RpcChannel(lambda: [self._create_mqtt_rpc_strategy(decoder)], self._logger)
+        # A decoder per request: it buffers the parts of a split response.
+        raw_blob_rpc_channel = RpcChannel(
+            lambda: [self._create_mqtt_rpc_strategy(_create_blob_decoder())], self._logger
+        )
         return BlobRpcChannel(self.rpc_channel, raw_blob_rpc_channel, self._security_data)
 
     def _create_local_rpc_strategy(self) -> RpcStrategy | None:

@@ -1,6 +1,7 @@
 """Trait for fetching obstacle photos from V1 vacuums."""
 
 from dataclasses import dataclass
+from enum import IntEnum
 
 from roborock.data import RoborockBase
 from roborock.devices.traits.v1 import common
@@ -8,7 +9,6 @@ from roborock.exceptions import RoborockException
 from roborock.protocols.v1_protocol import V1RpcChannel
 from roborock.roborock_typing import RoborockCommand
 
-_PHOTO_TYPE_SMALL = 1
 _PHOTO_DATA_BLOCK_TYPE = 3
 _MAP_OBJECT_PHOTO_ENABLED_BIT = 10
 _TYPE_SIZE = 2
@@ -16,6 +16,16 @@ _HEADER_SIZE_SIZE = 2
 _PAYLOAD_SIZE_SIZE = 4
 _MIN_BLOCK_HEADER_SIZE = _TYPE_SIZE + _HEADER_SIZE_SIZE + _PAYLOAD_SIZE_SIZE
 _IMAGE_HEADERS = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")
+
+
+class ObstaclePhotoType(IntEnum):
+    """Kind of obstacle photo to request from the vacuum."""
+
+    FULL = 0
+    """The whole camera frame."""
+
+    SMALL = 1
+    """A small crop around the obstacle."""
 
 
 @dataclass
@@ -88,8 +98,13 @@ class ObstaclePhotoTrait(RoborockBase, common.V1TraitMixin):
             raise RoborockException("get_camera_status response did not contain camera status")
         return bool((response[0] >> _MAP_OBJECT_PHOTO_ENABLED_BIT) & 1)
 
-    async def get_photo(self, photo_id: str) -> ObstaclePhoto:
-        """Fetch the small obstacle photo for a map photo ID.
+    async def get_photo(
+        self, photo_id: str, *, photo_type: ObstaclePhotoType = ObstaclePhotoType.SMALL
+    ) -> ObstaclePhoto:
+        """Fetch the obstacle photo for a map photo ID.
+
+        ``photo_type`` selects a small crop around the obstacle (the default) or the
+        whole camera frame.
 
         Photo IDs are available as ``Obstacle.details.photo_name`` in
         ``ParsedMapData.map_data.obstacles_with_photo`` and
@@ -97,7 +112,7 @@ class ObstaclePhotoTrait(RoborockBase, common.V1TraitMixin):
         """
         response = await self.rpc_channel.send_command(
             self.command,
-            params={"img_id": photo_id, "type": _PHOTO_TYPE_SMALL},
+            params={"img_id": photo_id, "type": photo_type.value},
         )
         photo = self.converter.convert(response)
         photo.photo_id = photo_id
