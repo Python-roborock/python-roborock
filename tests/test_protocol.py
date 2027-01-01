@@ -53,3 +53,39 @@ def test_decoder_split_padding_variable():
 
     assert len(decoded2) == 1
     assert decoded2[0].payload == b"test_payload"
+
+
+@pytest.mark.parametrize(
+    ("version", "nonces"),
+    [
+        (b"1.0", {}),
+        (b"L01", {"connect_nonce": 123, "ack_nonce": 456}),
+    ],
+)
+def test_decoder_corrupt_oversized_length_prefix_does_not_stall(version: bytes, nonces: dict[str, int]):
+    """A corrupt oversized 4-byte length prefix must not permanently stall the stream decoder."""
+    encoder = create_local_encoder(TEST_LOCAL_KEY, **nonces)
+    decoder = create_local_decoder(TEST_LOCAL_KEY, **nonces)
+    first = encoder(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.RPC_RESPONSE,
+            payload=b"first",
+            version=version,
+            seq=1,
+            random=123,
+        )
+    )
+    second = encoder(
+        RoborockMessage(
+            protocol=RoborockMessageProtocol.RPC_RESPONSE,
+            payload=b"second",
+            version=version,
+            seq=2,
+            random=124,
+        )
+    )
+
+    corrupt_first = b"\xff\xff\xff\xff" + first[4:]
+    decoded1 = decoder(corrupt_first)
+    decoded2 = decoder(second)
+    assert [m.payload for m in decoded1 + decoded2] == [b"first", b"second"]
