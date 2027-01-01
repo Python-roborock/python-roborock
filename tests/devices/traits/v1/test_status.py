@@ -202,6 +202,26 @@ async def test_resolve_error_defaults_to_dock_error(status_trait: StatusTrait, m
     assert status_trait.dock_error_status == RoborockDockErrorCode.ok
 
 
+async def test_resolve_error_defaults_to_mop_mount_dock_error(
+    status_trait: StatusTrait, mock_rpc_channel: AsyncMock
+) -> None:
+    """Test that dock error 95 is resolved now that it is a known code."""
+    mock_rpc_channel.send_command.side_effect = [
+        {**STATUS, "dock_error_status": RoborockDockErrorCode.mop_mount_install_failed.value},
+        "ok",
+        STATUS,
+    ]
+    await status_trait.refresh()
+    assert status_trait.dock_error_status == RoborockDockErrorCode.mop_mount_install_failed
+
+    await status_trait.resolve_error()
+
+    assert mock_rpc_channel.send_command.mock_calls[1:] == [
+        call(RoborockCommand.RESOLVE_ERROR, params={"error_code": 95}),
+        call(RoborockCommand.GET_STATUS),
+    ]
+
+
 async def test_resolve_error_defaults_to_robot_error(status_trait: StatusTrait, mock_rpc_channel: AsyncMock) -> None:
     """Test that the robot error is resolved when there is no dock error."""
     mock_rpc_channel.send_command.side_effect = [

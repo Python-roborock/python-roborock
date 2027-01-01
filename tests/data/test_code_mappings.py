@@ -288,11 +288,11 @@ def test_roborock_state_code_g20s_ultra_and_g30_space(
 
 
 def test_roborock_dock_error_code_mop_cloth_mount(caplog: pytest.LogCaptureFixture) -> None:
-    """Dock error code 95 (mop cloth mount installation failed) decodes by name."""
+    """Dock error code 95 (mop mount installation failed) decodes by name."""
     completed_warnings.clear()
     with caplog.at_level(logging.WARNING):
         error_code = RoborockDockErrorCode(95)
-        assert error_code is RoborockDockErrorCode.mop_cloth_mount_installation_failed
+        assert error_code is RoborockDockErrorCode.mop_mount_install_failed
         assert error_code.value == 95
-        assert error_code.display_name == "mop_cloth_mount_installation_failed"
+        assert error_code.display_name == "mop_mount_install_failed"
     assert "Missing RoborockDockErrorCode" not in caplog.text
