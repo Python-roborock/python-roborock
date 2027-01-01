@@ -18,6 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 _PORT = 58867
 _TIMEOUT = 5.0
 _PING_INTERVAL = 10
+_MAX_FAILED_PINGS = 3
 
 
 @dataclass
@@ -66,6 +67,7 @@ class LocalChannel(Channel):
         self._is_connected = False
         self._local_protocol_version: LocalProtocolVersion | None = None
         self._keep_alive_task: asyncio.Task[None] | None = None
+        self._failed_pings = 0
         self._update_encoder_decoder(
             LocalChannelParams(local_key=local_key, connect_nonce=get_next_int(10000, 32767), ack_nonce=None)
         )
@@ -151,15 +153,28 @@ class LocalChannel(Channel):
         )
 
     async def _keep_alive_loop(self) -> None:
+        """Ping the device and close the connection once it has gone silent.
+
+        A device that drops off the network does not close its socket, so without
+        this the channel looks connected until the OS gives up on it.
+        """
+        ping_answered = False
         while self._is_connected:
             try:
                 await asyncio.sleep(_PING_INTERVAL)
                 if self._is_connected:
                     await self._ping()
+                    ping_answered = True
             except asyncio.CancelledError:
                 break
             except Exception:  # noqa: BLE001
                 self._logger.debug("Keep-alive ping failed", exc_info=True)
+                self._failed_pings += 1
+                # A device that never answers pings may still be fine, so leave it alone.
+                if ping_answered and self._failed_pings >= _MAX_FAILED_PINGS:
+                    self._logger.info("No response to %d pings, closing local connection", self._failed_pings)
+                    self.close()
+                    return
                 # Retry next interval
 
     @property
@@ -204,6 +219,7 @@ class LocalChannel(Channel):
 
     def _data_received(self, data: bytes) -> None:
         """Invoked when data is received on the stream."""
+        self._failed_pings = 0
         self._dispatch(data)
 
     def close(self) -> None:

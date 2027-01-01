@@ -486,6 +486,85 @@ async def test_keep_alive_ping_exceptions_handled_gracefully(
         assert any("Keep-alive ping failed" in record.message for record in caplog.records)
 
 
+@pytest.fixture(name="fast_pings")
+def setup_fast_pings() -> Generator[None, None, None]:
+    """Shorten the ping interval and timeout."""
+    with (
+        patch("roborock.devices.transport.local_channel._PING_INTERVAL", 0.01),
+        patch("roborock.devices.transport.local_channel._TIMEOUT", 0.01),
+    ):
+        yield
+
+
+def answer_pings(channel: LocalChannel, transport: Mock, count: int) -> None:
+    """Answer the first pings written to the transport, then go silent."""
+    remaining = count
+
+    def write(data: bytes) -> None:
+        nonlocal remaining
+        if remaining == 0:
+            return
+        remaining -= 1
+        # Ping requests have no payload length, which the decoder expects, so read the sequence from the header.
+        seq = int.from_bytes(data[7:11], "big")
+        response = RoborockMessage(protocol=RoborockMessageProtocol.PING_RESPONSE, seq=seq, payload=b"")
+        asyncio.get_running_loop().call_soon(channel._data_received, ENCODER(response))
+
+    transport.write.side_effect = write
+
+
+async def test_silent_device_is_disconnected(
+    local_channel: LocalChannel, mock_loop: Mock, mock_transport: Mock, fast_pings: None
+) -> None:
+    """A device that stops answering pings is disconnected so that it can be reconnected."""
+    answer_pings(local_channel, mock_transport, count=1)
+    await local_channel.connect()
+
+    await asyncio.sleep(0.3)
+
+    assert not local_channel.is_connected
+    mock_transport.close.assert_called_once()
+    assert mock_transport.write.call_count == 4  # one answered ping, then three without an answer
+
+
+async def test_device_answering_pings_stays_connected(
+    local_channel: LocalChannel, mock_loop: Mock, mock_transport: Mock, fast_pings: None
+) -> None:
+    """A device that answers pings is left connected."""
+    answer_pings(local_channel, mock_transport, count=1000)
+    await local_channel.connect()
+
+    await asyncio.sleep(0.3)
+
+    assert local_channel.is_connected
+
+
+async def test_device_that_never_answers_pings_stays_connected(
+    local_channel: LocalChannel, mock_loop: Mock, mock_transport: Mock, fast_pings: None
+) -> None:
+    """Missing ping support is not mistaken for a dead connection."""
+    await local_channel.connect()
+
+    await asyncio.sleep(0.3)
+
+    assert local_channel.is_connected
+    assert mock_transport.write.call_count > 4
+
+
+async def test_other_messages_keep_the_connection_open(
+    local_channel: LocalChannel, mock_loop: Mock, mock_transport: Mock, fast_pings: None
+) -> None:
+    """A device that still sends other messages is not silent."""
+    answer_pings(local_channel, mock_transport, count=1)
+    await local_channel.connect()
+
+    for _ in range(60):
+        local_channel._data_received(ENCODER(TEST_RESPONSE))
+        await asyncio.sleep(0.005)
+
+    assert local_channel.is_connected
+
+
 async def test_cancelled_connect_closes_transport(mock_loop: Mock, mock_transport: Mock) -> None:
     """A connect cancelled during the hello handshake closes the socket it opened."""
     channel = create_test_local_channel()
