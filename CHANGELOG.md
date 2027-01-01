@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v7.43.1 (2027-01-01)
+
+### Bug Fixes
+
+- Match exact field keys before decamelizing in RoborockBase
+  ([#1131](https://github.com/Python-roborock/python-roborock/pull/1131),
+  [`4ad46ad`](https://github.com/Python-roborock/python-roborock/commit/4ad46ad2861f5b3602f792a5be27a6e7c92a15ca))
+
+### Refactoring
+
+- Simplify key lookup in RoborockBase.from_dict
+  ([#1131](https://github.com/Python-roborock/python-roborock/pull/1131),
+  [`4ad46ad`](https://github.com/Python-roborock/python-roborock/commit/4ad46ad2861f5b3602f792a5be27a6e7c92a15ca))
+
+
 ## v7.43.0 (2027-01-01)
 
 ### Documentation
