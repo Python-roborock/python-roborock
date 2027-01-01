@@ -25,7 +25,7 @@ from roborock.protocol import (
     create_mqtt_decoder,
     create_mqtt_encoder,
 )
-from roborock.protocols.v1_protocol import MapResponse, SecurityData, V1RpcChannel
+from roborock.protocols.v1_protocol import MapResponse, RpcNotification, SecurityData, V1RpcChannel
 from roborock.roborock_message import RoborockDataProtocol, RoborockMessage, RoborockMessageProtocol
 from roborock.roborock_typing import RoborockCommand
 from tests import mock_data
@@ -815,6 +815,67 @@ async def test_v1_channel_dps_listener_raises_exception(
 
     unsub_dps1()
     unsub_dps2()
+
+
+async def test_v1_channel_rpc_notification_listener(
+    v1_channel: V1Channel,
+    mock_mqtt_channel: FakeChannel,
+    device_cache: DeviceCache,
+) -> None:
+    """Test that DPS 102 JSON-RPC notifications reach RPC notification listeners, not DPS listeners."""
+    device_cache_data = await device_cache.get()
+    device_cache_data.network_info = TEST_NETWORKING_INFO
+    await device_cache.set(device_cache_data)
+
+    unsub = await v1_channel.subscribe(Mock())
+    dps_listener = Mock()
+    notification_listener = Mock()
+    unsub_dps = v1_channel.add_dps_listener(dps_listener)
+    unsub_notification = v1_channel.add_rpc_notification_listener(notification_listener)
+    try:
+        push_payload = json.dumps(
+            {
+                "t": 1797196474,
+                "dps": {
+                    "102": json.dumps(
+                        {
+                            "method": "event.status",
+                            "id": 79518579,
+                            "params": [{"state": 5, "battery": 100, "clean_time": 26, "fan_power": 104}],
+                        }
+                    )
+                },
+            }
+        ).encode()
+        push_message = RoborockMessage(protocol=RoborockMessageProtocol.RPC_RESPONSE, payload=push_payload)
+        mock_mqtt_channel.notify_subscribers(push_message)
+
+        dps_listener.assert_not_called()
+        notification_listener.assert_called_once_with(
+            RpcNotification(
+                method="event.status",
+                params=[{"state": 5, "battery": 100, "clean_time": 26, "fan_power": 104}],
+            )
+        )
+
+        # Flat DPS pushes reach DPS listeners only.
+        notification_listener.reset_mock()
+        mock_mqtt_channel.notify_subscribers(
+            RoborockMessage(
+                protocol=RoborockMessageProtocol.GENERAL_REQUEST,
+                payload=json.dumps({"dps": {"121": 5}}).encode(),
+            )
+        )
+        dps_listener.assert_called_once_with({RoborockDataProtocol.STATE: 5})
+        notification_listener.assert_not_called()
+
+        # Verify unsubscribe stops further delivery.
+        unsub_notification()
+        mock_mqtt_channel.notify_subscribers(push_message)
+        notification_listener.assert_not_called()
+    finally:
+        unsub_dps()
+        unsub()
 
 
 async def test_v1_channel_resubscribe_after_unsub(

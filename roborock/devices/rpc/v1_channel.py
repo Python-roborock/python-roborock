@@ -27,12 +27,14 @@ from roborock.protocols.v1_protocol import (
     RequestMessage,
     ResponseData,
     ResponseMessage,
+    RpcNotification,
     SecurityData,
     V1RpcChannel,
     create_blob_response_decoder,
     create_map_response_decoder,
     create_security_data,
     decode_data_protocol_message,
+    decode_rpc_notification,
     decode_rpc_response,
 )
 from roborock.roborock_message import RoborockDataProtocol, RoborockMessage, RoborockMessageProtocol
@@ -242,6 +244,7 @@ class V1Channel(Channel):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_network_info_refresh: datetime.datetime | None = None
         self._dps_listeners = CallbackList[dict[RoborockDataProtocol, Any]](self._logger)
+        self._rpc_notification_listeners = CallbackList[RpcNotification](self._logger)
 
     @property
     def is_connected(self) -> bool:
@@ -439,6 +442,14 @@ class V1Channel(Channel):
         """
         return self._dps_listeners.add_callback(listener)
 
+    def add_rpc_notification_listener(self, listener: Callable[[RpcNotification], None]) -> Callable[[], None]:
+        """Add a listener for V1 JSON-RPC push notifications (DPS 102).
+
+        This attaches a listener to the existing subscription, invoking the
+        listener whenever a JSON-RPC notification arrives over MQTT.
+        """
+        return self._rpc_notification_listeners.add_callback(listener)
+
     async def _get_networking_info(self, *, prefer_cache: bool = True) -> NetworkInfo:
         """Retrieve networking information for the device.
 
@@ -538,12 +549,15 @@ class V1Channel(Channel):
             self._callback(message)
         try:
             datapoints = decode_data_protocol_message(message)
+            notification = decode_rpc_notification(message)
         except RoborockException as e:
             self._logger.debug("Error decoding data protocol message: %s", type(e).__name__)
             return
 
         if datapoints:
             self._dps_listeners(datapoints)
+        if notification:
+            self._rpc_notification_listeners(notification)
 
     def _on_local_message(self, message: RoborockMessage) -> None:
         """Handle incoming local messages."""

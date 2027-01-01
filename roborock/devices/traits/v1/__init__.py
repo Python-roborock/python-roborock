@@ -70,8 +70,8 @@ from roborock.devices.cache import DeviceCache
 from roborock.devices.traits import Trait
 from roborock.exceptions import RoborockException
 from roborock.map.map_parser import MapParserConfig
-from roborock.protocols.v1_protocol import V1RpcChannel, decode_data_protocol_message
-from roborock.roborock_message import RoborockDataProtocol, RoborockMessage
+from roborock.protocols.v1_protocol import RpcNotification, V1RpcChannel
+from roborock.roborock_message import RoborockDataProtocol
 from roborock.web_api import UserWebApiClient
 
 from . import (
@@ -217,6 +217,7 @@ class PropertiesApi(Trait):
         device_cache: DeviceCache,
         map_parser_config: MapParserConfig | None = None,
         region: str | None = None,
+        add_rpc_notification_listener: Callable[[Callable[[RpcNotification], None]], Callable[[], None]] | None = None,
     ) -> None:
         """Initialize the V1TraitProps."""
         self._device_uid = device_uid
@@ -228,7 +229,9 @@ class PropertiesApi(Trait):
         self._device_cache = device_cache
         self._region = region
         self._unsub: Callable[[], None] | None = None
+        self._rpc_notification_unsub: Callable[[], None] | None = None
         self._add_dps_listener = add_dps_listener
+        self._add_rpc_notification_listener = add_rpc_notification_listener
 
         self.device_features = DeviceFeaturesTrait(product, self._device_cache)
         self.status = StatusTrait(self.device_features, region=self._region)
@@ -275,11 +278,16 @@ class PropertiesApi(Trait):
             return
         await self.discover_features()
         self._unsub = self._add_dps_listener(self._on_dps_update)
+        if self._add_rpc_notification_listener is not None:
+            self._rpc_notification_unsub = self._add_rpc_notification_listener(self._on_rpc_notification)
 
     def close(self) -> None:
         if self._unsub:
             self._unsub()
             self._unsub = None
+        if self._rpc_notification_unsub:
+            self._rpc_notification_unsub()
+            self._rpc_notification_unsub = None
         self.status.close()
 
     def _on_dps_update(self, dps: dict[RoborockDataProtocol, Any]) -> None:
@@ -292,6 +300,11 @@ class PropertiesApi(Trait):
         _LOGGER.debug("Received message from device: %s", dps)
         self.status.update_from_dps(dps)
         self.consumables.update_from_dps(dps)
+
+    def _on_rpc_notification(self, notification: RpcNotification) -> None:
+        """Handle incoming JSON-RPC push notifications from the device."""
+        _LOGGER.debug("Received RPC notification from device: %s", notification.method)
+        self.status.update_from_rpc_notification(notification)
 
     async def discover_features(self) -> None:
         """Populate any supported traits that were not initialized in __init__."""
@@ -447,6 +460,7 @@ def create(
     device_cache: DeviceCache,
     map_parser_config: MapParserConfig | None = None,
     region: str | None = None,
+    add_rpc_notification_listener: Callable[[Callable[[RpcNotification], None]], Callable[[], None]] | None = None,
 ) -> PropertiesApi:
     """Create traits for V1 devices."""
     return PropertiesApi(
@@ -462,4 +476,5 @@ def create(
         device_cache,
         map_parser_config,
         region=region,
+        add_rpc_notification_listener=add_rpc_notification_listener,
     )

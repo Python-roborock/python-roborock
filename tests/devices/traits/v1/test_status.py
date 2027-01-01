@@ -26,6 +26,7 @@ from roborock.data.v1 import (
     RoborockDockState,
     RoborockDockTypeCode,
     RoborockErrorCode,
+    RoborockInCleaning,
     RoborockStateCode,
     StatusV2,
 )
@@ -35,6 +36,7 @@ from roborock.devices.traits.v1 import status as status_module
 from roborock.devices.traits.v1.device_features import DeviceFeaturesTrait
 from roborock.devices.traits.v1.status import StatusTrait
 from roborock.exceptions import RoborockException, RoborockParsingException, RoborockUnsupportedFeature
+from roborock.protocols.v1_protocol import RpcNotification
 from roborock.roborock_message import RoborockDataProtocol
 from roborock.roborock_typing import RoborockCommand
 from tests import mock_data
@@ -1603,3 +1605,127 @@ async def test_set_cleaning_mode_vac_then_mop_unsupported(mock_rpc_channel: Asyn
         await status_trait.set_cleaning_mode(CleaningMode.VAC_THEN_MOP)
 
     mock_rpc_channel.send_command.assert_not_called()
+
+
+async def test_update_from_rpc_notification_event_status(status_trait: StatusTrait) -> None:
+    """event.status applies full StatusV2 fields including non-DPS attributes."""
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    status_trait.update_from_rpc_notification(
+        RpcNotification(
+            method="event.status",
+            params=[
+                {
+                    "msg_ver": 2,
+                    "msg_seq": 1657,
+                    "state": 5,
+                    "battery": 100,
+                    "clean_time": 26,
+                    "clean_area": 367500,
+                    "error_code": 0,
+                    "in_cleaning": 1,
+                    "in_returning": 0,
+                    "fan_power": 104,
+                    "water_box_mode": 202,
+                }
+            ],
+        )
+    )
+
+    assert status_trait.state == RoborockStateCode.cleaning
+    assert status_trait.battery == 100
+    assert status_trait.clean_time == 26
+    assert status_trait.clean_area == 367500
+    assert status_trait.error_code == RoborockErrorCode.none
+    assert status_trait.in_cleaning == RoborockInCleaning.global_clean_not_complete
+    assert status_trait.in_returning == 0
+    assert status_trait.fan_power == 104
+    assert status_trait.water_box_mode == 202
+    listener.assert_called_once_with()
+
+
+def test_update_from_rpc_notification_props_partial_preserves_omitted_fields(status_trait: StatusTrait) -> None:
+    """Partial props notifications update present StatusV2 fields without clearing omitted ones."""
+    status_trait.state = RoborockStateCode.charging
+    status_trait.battery = 100
+    status_trait.clean_time = 120
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    status_trait.update_from_rpc_notification(
+        RpcNotification(
+            method="props",
+            params={"battery": 95, "main_brush_work_time": 40, "unknown_field": 1, "clean_time": None},
+        )
+    )
+
+    assert status_trait.battery == 95
+    assert status_trait.state == RoborockStateCode.charging
+    assert status_trait.clean_time == 120
+    listener.assert_called_once_with()
+
+
+def test_update_from_rpc_notification_event_error_code(status_trait: StatusTrait) -> None:
+    """event.error_code updates error_code and notifies listeners."""
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    status_trait.update_from_rpc_notification(RpcNotification(method="event.error_code", params=[10]))
+
+    assert status_trait.error_code == RoborockErrorCode.strainer_error
+    listener.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    "notification",
+    [
+        RpcNotification(method="event.clean_complete", params=[]),
+        RpcNotification(method="event.status", params=[]),
+        RpcNotification(method="event.status", params=["not_a_dict"]),
+        RpcNotification(method="props", params=["not_a_dict"]),
+        RpcNotification(method="event.error_code", params=["not_an_int"]),
+        RpcNotification(method="event.error_code", params=[True]),
+    ],
+)
+def test_update_from_rpc_notification_ignored_cases(status_trait: StatusTrait, notification: RpcNotification) -> None:
+    """Unsupported methods or malformed params are ignored without notifying."""
+    listener = Mock()
+    status_trait.add_update_listener(listener)
+
+    status_trait.update_from_rpc_notification(notification)
+
+    listener.assert_not_called()
+
+
+async def test_update_from_rpc_notification_water_slide_and_read_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Water-slide guard and debounced read-back apply to RPC notifications too."""
+    monkeypatch.setattr(status_module, "_STATUS_REFRESH_DELAY", READ_BACK_DELAY)
+    status_trait = _create_cleaning_mode_status_trait(is_water_slide_mode_supported=True)
+    status_trait.water_box_mode = 235
+    ran = asyncio.Event()
+
+    async def refresh() -> None:
+        ran.set()
+
+    status_trait.refresh_and_notify = AsyncMock(side_effect=refresh)  # type: ignore[method-assign]
+    status_trait.update_from_rpc_notification(
+        RpcNotification(method="props", params={"fan_power": 101, "water_box_mode": 202})
+    )
+
+    assert status_trait.fan_power == 101
+    assert status_trait.water_box_mode == 235
+    await asyncio.wait_for(ran.wait(), timeout=READ_BACK_TIMEOUT)
+    status_trait.close()
+
+
+async def test_update_from_rpc_notification_unrelated_props_does_not_read_back(
+    status_trait: StatusTrait, read_back: asyncio.Event
+) -> None:
+    """RPC notifications without fan_power or water_box_mode do not trigger read-back."""
+    status_trait.update_from_rpc_notification(RpcNotification(method="props", params={"battery": 80}))
+
+    await asyncio.sleep(READ_BACK_SETTLE)
+    status_trait.refresh_and_notify.assert_not_awaited()  # type: ignore[attr-defined]

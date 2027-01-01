@@ -24,10 +24,12 @@ from roborock.util import get_next_int, get_timestamp
 _LOGGER = logging.getLogger(__name__)
 
 __all__ = [
+    "RpcNotification",
     "SecurityData",
     "create_security_data",
     "create_blob_response_decoder",
     "decode_data_protocol_message",
+    "decode_rpc_notification",
     "decode_rpc_response",
     "V1RpcChannel",
 ]
@@ -143,6 +145,17 @@ class ResponseMessage:
     """The API error message of the response if any."""
 
 
+@dataclass(frozen=True)
+class RpcNotification:
+    """Data structure for V1 JSON-RPC push notifications wrapped in DPS 102."""
+
+    method: str
+    """The JSON-RPC notification method (e.g. ``event.status``, ``props``)."""
+
+    params: Any = None
+    """The raw notification parameters payload."""
+
+
 def _decode_dps_message(message: RoborockMessage) -> dict[int, Any] | None:
     """Decode a V1 push message containing data protocol updates."""
     if not message.payload or message.protocol in (
@@ -168,13 +181,27 @@ def _decode_dps_message(message: RoborockMessage) -> dict[int, Any] | None:
     return result if result else None
 
 
-def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
+def _parse_rpc_notification(data: Any) -> RpcNotification | None:
+    """Return an RpcNotification if ``data`` is a JSON-RPC notification dict."""
+    if (
+        isinstance(data, dict)
+        and isinstance(method := data.get("method"), str)
+        and "result" not in data
+        and "error" not in data
+    ):
+        return RpcNotification(method=method, params=data.get("params"))
+    return None
+
+
+def decode_rpc_response(message: RoborockMessage) -> ResponseMessage | None:
     """Decode a V1 RPC_RESPONSE message.
 
-    This will raise a RoborockException if the message cannot be parsed. A
-    response object will be returned even if there is an error in the
-    response, as long as we can extract the request ID. This is so we can
-    associate an API response with a request even if there was an error.
+    Returns None for JSON-RPC push notifications (e.g. ``event.status`` or
+    ``props``), which carry a ``method`` without ``result`` or ``error``.
+    Raises a RoborockException if the message cannot be parsed. A response
+    object will be returned even if there is an error in the response, as long
+    as we can extract the request ID. This is so we can associate an API
+    response with a request even if there was an error.
     """
     if not message.payload:
         return ResponseMessage(request_id=message.seq, data={})
@@ -195,6 +222,9 @@ def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
         raise RoborockException(
             f"Invalid V1 message data point '{RoborockMessageProtocol.RPC_RESPONSE}': {e} for {message.payload!r}"
         ) from e
+
+    if _parse_rpc_notification(data_point_response) is not None:
+        return None
 
     request_id: int | None = data_point_response.get("id")
     api_error: RoborockException | None = None
@@ -230,6 +260,26 @@ def decode_rpc_response(message: RoborockMessage) -> ResponseMessage:
     if not request_id and api_error:
         raise api_error
     return ResponseMessage(request_id=request_id, data=result, api_error=api_error)
+
+
+def decode_rpc_notification(message: RoborockMessage) -> RpcNotification | None:
+    """Decode a V1 JSON-RPC push notification wrapped inside DPS code 102.
+
+    Older V1 firmware (e.g. Roborock S6) publishes unsolicited state updates
+    inside DPS 102 as JSON-RPC notifications carrying a ``method`` without
+    ``result`` or ``error``. Standard RPC responses and other messages return
+    ``None``.
+    """
+    if (datapoints := _decode_dps_message(message)) is None:
+        return None
+    raw_value = datapoints.get(RoborockMessageProtocol.RPC_RESPONSE)
+    if not isinstance(raw_value, str):
+        return None
+    try:
+        event = json.loads(raw_value)
+    except json.JSONDecodeError:
+        return None
+    return _parse_rpc_notification(event)
 
 
 def decode_data_protocol_message(message: RoborockMessage) -> dict[RoborockDataProtocol, Any] | None:
