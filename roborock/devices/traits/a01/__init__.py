@@ -61,6 +61,7 @@ from roborock.data.dyad.dyad_code_mappings import (
 )
 from roborock.data.zeo.zeo_code_mappings import (
     ZeoDetergentType,
+    ZeoDryerStartError,
     ZeoDryingMode,
     ZeoError,
     ZeoFeatureBits,
@@ -176,6 +177,8 @@ ZEO_PROTOCOL_ENTRIES: dict[RoborockZeoProtocol, Callable] = {
     RoborockZeoProtocol.TIMES_AFTER_CLEAN: lambda val: int(val),
     RoborockZeoProtocol.DETERGENT_EMPTY: lambda val: bool(val),
     RoborockZeoProtocol.SOFTENER_EMPTY: lambda val: bool(val),
+    RoborockZeoProtocol.START_DRYER_ERROR: lambda val: ZeoDryerStartError(val).name,
+    RoborockZeoProtocol.DOORLOCK_STATE: lambda val: int(val),
     # read-write
     RoborockZeoProtocol.MODE: lambda val: ZeoMode(val).name,
     RoborockZeoProtocol.PROGRAM: lambda val: ZeoProgram(val).name,

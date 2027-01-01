@@ -234,6 +234,31 @@ class ZeoError(RoborockEnum):
     drying_error_water_flow = 17  # Drying temperature protection (E17).
     drying_error_restart = 18  # Fan RPM error (E18).
     spin_error = 19  # Balance error (Unb).
+    steam_water_empty = 20  # Steam water tank empty (dryer/steam).
+    steam_module_error = 21  # Steam module error (E21); shown as E11 temperature error on Apollo dryers.
+    drying_error_e_12_dryer = 22  # Dryer temperature error (E12).
+    drying_error_e_61_dryer = 23  # Dryer temperature error (E61).
+    drying_error_e_62_dryer = 24  # Dryer temperature error (E62).
+    drying_error_e_63_dryer = 25  # Dryer temperature error (E63).
+    drying_error_e_64_dryer = 26  # Dryer temperature error (E64).
+    drying_error_e_16_dryer = 27  # Dryer fan RPM error (E16).
+    inverter_error_dryer = 28  # Dryer DD motor variable-frequency drive error (E5).
+    cooling_fan_error = 29  # Dryer cooling fan error (E65).
+    drain_drawer_full = 30  # Drain drawer / water box full (FUL).
+
+
+class ZeoDoorLockError(RoborockEnum):
+    """Documented door-lock abnormal codes reported at DP 219.
+
+    Only abnormal codes 2–5 are defined; other values decode to ``unknown``
+    so raw fault codes are never misinterpreted.
+    """
+
+    unknown = -1
+    high_water_level = 2  # Door locked due to high water level.
+    high_water_temperature = 3  # Door locked due to high water temperature.
+    high_drum_temperature = 4  # Door locked due to high drum temperature.
+    door_not_closed = 5  # The door is not properly closed.
 
 
 class ZeoDryingMethod(RoborockEnum):
@@ -265,7 +290,8 @@ class ZeoDryerStartError(RoborockEnum):
     dryer_waiting_hosting = 4  # Dryer is waiting for smart hosting.
     dryer_smart_hosting = 5  # Dryer is in smart hosting mode.
     dryer_countdown = 6  # Dryer is in preset countdown.
-    dryer_network_fail = 7  # Please check the dryer network connection.
+    dryer_door_lock_failed = 7  # Washer-Dryer Pairing failed to start: dryer door failed to lock.
+    dryer_network_fail = 8  # Washer-Dryer Pairing failed: please check dryer network connection.
 
 
 # The following are App-internal lookup tables.
