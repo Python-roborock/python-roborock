@@ -15,6 +15,7 @@ from roborock.data import (
     MowerDirectionType,
     MowerDriveFeature,
     MowerDriveMode,
+    MowerFeatureInfo,
     MowerFeatureSet,
     MowerFsmState,
     MowerMainCutterHeight,
@@ -259,6 +260,12 @@ def test_robot_msg_hardware_and_version_replies() -> None:
     assert reply.sw_version == "02.14.06"
     assert reply.serial_number == "SN123"
     assert reply.time_zone == "Europe/Copenhagen"
+
+
+def test_feature_info_roundtrip_preserves_mobile_4g_feature() -> None:
+    info = MowerFeatureInfo.from_dict({"mobile_4g_feature": {"mode": "INTERNAL_ESIM"}})
+
+    assert MowerFeatureInfo.from_dict(info.as_dict()) == info
 
 
 def test_robot_msg_user_mode_config_and_schedule() -> None:

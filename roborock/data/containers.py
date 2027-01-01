@@ -110,9 +110,12 @@ class RoborockBase:
         if not isinstance(data, dict):
             return None
         field_types = {field.name: field.type for field in dataclasses.fields(cls)}
+        key_map = {_camelize(name): name for name in field_types} | {name: name for name in field_types}
         normalized_data: dict[str, Any] = {}
         for orig_key, value in data.items():
-            key = _decamelize(orig_key)
+            # Match exact snake_case and camelCase field names before falling back
+            # to decamelization, which is ambiguous when a field name contains digits.
+            key = key_map.get(orig_key) or _decamelize(orig_key)
             if field_types.get(key) is None:
                 if (log_key := f"{cls.__name__}.{key}") not in RoborockBase._missing_logged:
                     _LOGGER.debug(
