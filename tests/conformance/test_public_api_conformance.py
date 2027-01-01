@@ -9,6 +9,7 @@ runtime compatibility.
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import pathlib
 import typing
@@ -37,7 +38,12 @@ def test_public_trait_type_hints_are_resolvable(trait_cls: type) -> None:
     for name, member in inspect.getmembers(trait_cls):
         if name.startswith("_") and name != "__init__":
             continue
-        func = member.fget if isinstance(member, property) else member
+        if isinstance(member, property):
+            func = member.fget
+        elif isinstance(member, functools.cached_property):
+            func = member.func
+        else:
+            func = member
         if not callable(func):
             continue
         if not getattr(func, "__module__", "").startswith("roborock"):
@@ -58,12 +64,12 @@ def test_async_generator_annotations_specify_send_type() -> None:
     for py_file in sorted(package_root.rglob("*.py")):
         tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
         for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Subscript)
-                and isinstance(node.value, ast.Name)
-                and node.value.id == "AsyncGenerator"
-                and not isinstance(node.slice, ast.Tuple)
-            ):
+            if not isinstance(node, ast.Subscript):
+                continue
+            is_async_gen = (isinstance(node.value, ast.Name) and node.value.id == "AsyncGenerator") or (
+                isinstance(node.value, ast.Attribute) and node.value.attr == "AsyncGenerator"
+            )
+            if is_async_gen and not (isinstance(node.slice, ast.Tuple) and len(node.slice.elts) == 2):
                 rel = py_file.relative_to(package_root.parent)
                 violations.append(f"{rel}:{node.lineno}")
     assert not violations, (
