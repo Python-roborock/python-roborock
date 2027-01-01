@@ -1379,7 +1379,7 @@ wheels = [
 
 [[package]]
 name = "python-roborock"
-version = "7.43.1"
+version = "7.43.2"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },

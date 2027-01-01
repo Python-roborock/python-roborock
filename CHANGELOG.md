@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v7.43.2 (2027-01-01)
+
+### Bug Fixes
+
+- **v1**: Decode newer clean start types and finish reasons
+  ([#1130](https://github.com/Python-roborock/python-roborock/pull/1130),
+  [`1883e0a`](https://github.com/Python-roborock/python-roborock/commit/1883e0a84ecc0454b2f099031635a97f2df12f43))
+
+
 ## v7.43.1 (2027-01-01)
 
 ### Bug Fixes
