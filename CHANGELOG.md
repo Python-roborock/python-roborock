@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v7.43.0 (2027-01-01)
+
+### Documentation
+
+- Sync README and examples with current APIs
+  ([#1112](https://github.com/Python-roborock/python-roborock/pull/1112),
+  [`f4798c0`](https://github.com/Python-roborock/python-roborock/commit/f4798c0060af78a1c72a614999f40705fea368ca))
+
+### Features
+
+- **v1**: Name robot error codes 57 to 99
+  ([#1111](https://github.com/Python-roborock/python-roborock/pull/1111),
+  [`7c1deb5`](https://github.com/Python-roborock/python-roborock/commit/7c1deb598ef44eb8a3ab31e13a8790247cbde72e))
+
+
 ## v7.42.5 (2026-12-31)
 
 ### Bug Fixes
