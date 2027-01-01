@@ -26,7 +26,7 @@ See [examples/example.py](https://github.com/python-roborock/python-roborock/exa
 Different devices support different property sets:
 
 *   **`v1_properties`**: Primarily for Vacuum Robots (S7, S8, Q5, etc.). Supports traits like `status`, `consumables`, `fan_power`, `water_box`.
-*   **`a01_properties`**: For Washer/Dryers and handheld Wet/Dry Vacuums (Dyad, Zeo) that use another newer protocol.
+*   **`dyad`** and **`zeo`**: For Washer/Dryers and handheld Wet/Dry Vacuums (Dyad, Zeo) that use the newer A01 protocol.
 *   **`b01_q7_properties`** and **`b01_q10_properties`**: For newer Vacuum/Mop devices using newer protocol instead of v1.
 
 You can check if a property set is available by checking if the property on the device object is not `None` (e.g. `if device.v1_properties:`).
