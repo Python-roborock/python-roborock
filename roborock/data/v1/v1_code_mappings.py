@@ -248,6 +248,7 @@ class RoborockErrorCode(RoborockEnum):
     invisible_wall_detected = 30
     cannot_cross_carpet = 31
     internal_error = 32
+    auto_empty_dock_fan_error = 33
     collect_dust_error_3 = 34  # Clean auto-empty dock
     collect_dust_error_4 = 35  # Auto empty dock voltage error
     mopping_roller_1 = 36  # Wash roller may be jammed
@@ -260,6 +261,7 @@ class RoborockErrorCode(RoborockEnum):
     clear_brush_exception_2 = 43  # Positioning button error
     filter_screen_exception = 44  # Clean the dock water filter
     mopping_roller_2 = (45, "mopping_roller_1")  # Wash roller may be jammed
+    no_dust_bag = 46  # Dust bag not properly installed
     up_water_exception = 48
     drain_water_exception = 49
     temperature_protection = 51  # Unit temperature protection
@@ -281,6 +283,9 @@ class RoborockErrorCode(RoborockEnum):
     mechanical_arm_error = 69
     mechanical_arm_overheated = 70
     mechanical_arm_jammed = 71
+    mechanical_arm_camera_error = 73  # Camera at the end of the arm
+    upper_surface_sensor_dirty = 74
+    strainer_error_2 = (75, "strainer_error")  # Filter is wet or blocked
     roller_mop_not_installed = 76
     dirty_water_channel_not_installed = 77
     onboard_dirty_water_tank_not_installed = 78
@@ -296,6 +301,8 @@ class RoborockErrorCode(RoborockEnum):
     check_cleaning_solution = 97
     lidar_dirty = 98
     check_clean_carousel_hall = 99  # Check the cleaning tray
+    side_brush_error_2 = (154, "side_brush_error")
+    fan_error_2 = (155, "fan_error")
 
 
 class RoborockFanPowerCode(RoborockEnum):
