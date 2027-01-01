@@ -326,6 +326,12 @@ class CameraSession:
             result = await task
             self._check_open()
             return result
+        except asyncio.CancelledError:
+            # close() cancels the operation, not its caller; only propagate the caller's own cancellation.
+            caller = asyncio.current_task()
+            if self._closed and caller is not None and not caller.cancelling():
+                raise RoborockException("Camera session is closed") from None
+            raise
         finally:
             self._operations.discard(task)
 

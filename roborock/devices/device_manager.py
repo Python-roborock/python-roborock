@@ -133,10 +133,16 @@ class DeviceManager:
 
     async def close(self) -> None:
         """Close all MQTT connections and clean up resources."""
-        tasks = [device.close() for device in self._devices.values()]
+        devices = list(self._devices.values())
         self._devices.clear()
-        tasks.append(self._mqtt_session.close())
-        await asyncio.gather(*tasks)
+        # Devices may send teardown commands, so let them all finish before disconnecting.
+        try:
+            results = await asyncio.gather(*(device.close() for device in devices), return_exceptions=True)
+        finally:
+            await self._mqtt_session.close()
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
 
     def diagnostic_data(self) -> Mapping[str, Any]:
         """Return diagnostics information about the device manager."""

@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Generator
 from dataclasses import replace
 from typing import Any
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 import syrupy
@@ -13,7 +13,8 @@ from roborock.data import HomeData, UserData
 from roborock.data.containers import HomeDataDevice, HomeDataProduct, RoborockCategory
 from roborock.devices.cache import InMemoryCache
 from roborock.devices.device import RoborockDevice
-from roborock.devices.device_manager import UserParams, create_device_manager, create_web_api_wrapper
+from roborock.devices.device_manager import DeviceManager, UserParams, create_device_manager, create_web_api_wrapper
+from roborock.diagnostics import Diagnostics
 from roborock.exceptions import RoborockException, RoborockInvalidCredentials
 from roborock.testing import FakeRoborockCloud, Q10VacuumSimulator, V1VacuumSimulator
 from tests import mock_data
@@ -539,3 +540,39 @@ async def test_unsupported_v1_category(cloud: FakeRoborockCloud, patch_device_ma
     assert diagnostics_data.get("unsupported_devices") == {"1.0": 1}
 
     await device_manager.close()
+
+
+@pytest.mark.parametrize("error", [None, RoborockException("close failed")])
+async def test_close_finishes_devices_before_mqtt_session(error: RoborockException | None) -> None:
+    """Test that every device can send teardown commands before MQTT disconnects."""
+    events: list[str] = []
+
+    async def close_slow_device() -> None:
+        await asyncio.sleep(0.01)
+        events.append("device")
+
+    async def close_session() -> None:
+        events.append("session")
+
+    home_data = HomeData.from_dict(mock_data.HOME_DATA_RAW)
+    home_data.devices = [replace(home_data.devices[0], duid=duid) for duid in ("first", "slow")]
+    devices = [
+        Mock(spec=RoborockDevice, close=AsyncMock(side_effect=error)),
+        Mock(spec=RoborockDevice, close=close_slow_device),
+    ]
+    device_manager = DeviceManager(
+        web_api=Mock(get_home_data=AsyncMock(return_value=home_data)),
+        device_creator=Mock(side_effect=devices),
+        mqtt_session=Mock(close=close_session),
+        cache=InMemoryCache(),
+        diagnostics=Diagnostics(),
+    )
+    await device_manager.discover_devices()
+
+    if error is None:
+        await device_manager.close()
+    else:
+        with pytest.raises(RoborockException, match="close failed"):
+            await device_manager.close()
+
+    assert events == ["device", "session"]

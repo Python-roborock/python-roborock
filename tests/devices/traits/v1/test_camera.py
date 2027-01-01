@@ -390,8 +390,9 @@ async def test_close_cancels_signaling(camera: CameraTrait, session: CameraSessi
         task = asyncio.create_task(session.get_turn_server())
         await entered.wait()
         await camera.close()
-        with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(RoborockException, match="closed"):
             await task
+    assert not task.cancelled()
     assert session.closed
     with pytest.raises(RoborockException, match="closed"):
         await camera.start_session("viewer", "1234")

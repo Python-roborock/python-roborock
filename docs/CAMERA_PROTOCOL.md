@@ -221,10 +221,11 @@ deduplication state is limited to 256 candidates per session. No TURN
 credentials, SDP, or PIN are cached in the session or exposed in diagnostics.
 
 Use `await session.close()` in a `finally` block when not using its context
-manager. Closing is idempotent, cancels in-flight signaling, and sends one
-bounded preview-stop request. An explicit close reports cleanup failures;
-context cleanup preserves an existing caller error. `RoborockDevice.close()`
-also closes its managed session before removing transport subscriptions.
+manager. Closing is idempotent, cancels in-flight signaling (whose callers
+receive a `RoborockException`), and sends one bounded preview-stop request.
+An explicit close reports cleanup failures; context cleanup preserves an
+existing caller error. `RoborockDevice.close()` also closes its managed session
+before removing transport subscriptions.
 ICE iteration runs in the caller's task; there is no background polling or
 automatic voice-chat activation. Two-way media remains caller-owned.
 
