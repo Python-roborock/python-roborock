@@ -67,6 +67,6 @@ All reviews are evaluated against the engineering conventions defined in [AGENTS
      - **Concrete Before / After Diff or Suggested Fix**
      Keep feedback high-signal: focus on architectural violations, state/concurrency bugs, protocol safety, and test gaps; avoid nitpicking formatting or style already enforced by Ruff and Mypy.
    - **Calibrate GitHub Comment Style**:
-     - **Simplifications & Design Questions**: Frame optional simplifications as collaborative questions with a proposed `diff` (`COMMENT` review) rather than rigid blockers.
+     - **Simplifications & Design Questions**: Frame actionable cleanups as **Recommended simplification** (collaborative question with a proposed `diff`, `COMMENT` review) rather than rigid blockers.
      - **Fundamental Design Pushback**: When a PR addresses a real problem with an over-complicated design, prefer **one high-level review comment** acknowledging the real problem, listing the core failure modes, and sketching a simpler alternative instead of leaving inline nits on code that shouldn't stay.
      - **Unanswered Prior Questions**: Restate unanswered questions from earlier reviews concisely in 2–3 sentences focused on the core consumer/design question rather than pasting long verbatim self-quotes.
