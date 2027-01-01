@@ -251,6 +251,24 @@ def test_roborock_error_code_newer_models(code: int, name: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("code", "name"),
+    [
+        (33, "auto_empty_dock_fan_error"),
+        (46, "no_dust_bag"),
+        (73, "mechanical_arm_camera_error"),
+        (74, "upper_surface_sensor_dirty"),
+        (75, "strainer_error"),
+        (154, "side_brush_error"),
+        (155, "fan_error"),
+    ],
+)
+def test_roborock_error_code_gaps(code: int, name: str) -> None:
+    """Error codes the library did not know decode by name, reusing a name when the meaning is the same."""
+    assert RoborockErrorCode(code).display_name == name
+    assert RoborockErrorCode.keys().count(name) == 1
+
+
+@pytest.mark.parametrize(
     ("enum_cls", "code"),
     [
         (RoborockErrorCode, 58),
