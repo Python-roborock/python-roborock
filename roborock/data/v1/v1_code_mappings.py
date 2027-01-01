@@ -386,6 +386,9 @@ class RoborockDockErrorCode(RoborockEnum):
     cleaning_tank_full_or_blocked = 53
     """Cleaning tank full or blocked (Water filter or sink strainer blocked/not installed)."""
 
+    mop_mount_install_failed = 95
+    """Mop mount installation failed."""
+
 
 class RoborockDockTypeCode(RoborockEnum):
     """V1 `dock_type` codes.
