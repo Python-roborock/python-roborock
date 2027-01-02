@@ -298,8 +298,7 @@ class PropertiesApi(Trait):
         _LOGGER.debug("Starting optional trait discovery")
         await self.device_features.refresh()
         # Dock type also acts like a device feature for some traits.
-        dock_type = await self._dock_type()
-        dock_features = RoborockDockFeatures.from_dock_type(dock_type, has_am=self.status.has_am)
+        dock_features = await self._dock_features()
         self.device_features.dock_features = dock_features
 
         # Initialize traits with special arguments before the generic loop
@@ -376,50 +375,50 @@ class PropertiesApi(Trait):
             raise ValueError(f"Device feature '{feature_name}' on trait '{name}' is unknown")
         return is_supported
 
-    async def _dock_type(self) -> RoborockDockTypeCode:
-        """Get the dock type from the status trait or cache."""
-        dock_type = await self._get_cached_trait_data("dock_type")
-        if dock_type is not None:
-            _LOGGER.debug("Using cached dock type: %s", dock_type)
+    async def _dock_features(self) -> RoborockDockFeatures:
+        """Get dock features from cache or status discovery."""
+        cache_data = await self._device_cache.get()
+        trait_data = cache_data.trait_data or {}
+
+        cached_dock_type: RoborockDockTypeCode | None = None
+        if (raw_dock_type := trait_data.get("dock_type")) is not None:
             try:
-                dock_type = RoborockDockTypeCode(dock_type)
+                cached_dock_type = RoborockDockTypeCode(raw_dock_type)
             except ValueError:
-                _LOGGER.debug("Cached dock type %s is invalid, refreshing", dock_type)
-            else:
-                if self.status.dss is None:
-                    await self.status.refresh()
-                    if self.status.dock_type is not None:
-                        dock_type = self.status.dock_type
-                        await self._set_cached_trait_data("dock_type", dock_type)
-                return dock_type
+                _LOGGER.debug("Cached dock type %s is invalid, refreshing", raw_dock_type)
+
+        if cached_dock_type is not None and "dock_has_am" in trait_data:
+            raw_has_am = trait_data["dock_has_am"]
+            if raw_has_am is None or isinstance(raw_has_am, bool):
+                _LOGGER.debug("Using cached dock type %s (has_am=%s)", cached_dock_type, raw_has_am)
+                return RoborockDockFeatures.from_dock_type(cached_dock_type, has_am=raw_has_am)
+            _LOGGER.debug("Cached dock_has_am %r is invalid, refreshing", raw_has_am)
 
         _LOGGER.debug("Starting dock type discovery")
-        await self.status.refresh()
-        _LOGGER.debug("Fetched dock type: %s", self.status.dock_type)
-        if self.status.dock_type is None:
-            # Explicitly set so we reuse cached value next type
-            dock_type = RoborockDockTypeCode.o0_dock
-        else:
+        try:
+            await self.status.refresh()
+        except RoborockException as err:
+            if cached_dock_type is None:
+                raise
+            _LOGGER.debug(
+                "Failed to refresh status while using cached dock type %s: %s",
+                cached_dock_type,
+                err,
+            )
+            return RoborockDockFeatures.from_dock_type(cached_dock_type, has_am=None)
+
+        _LOGGER.debug("Fetched dock type: %s (has_am=%s)", self.status.dock_type, self.status.has_am)
+        if self.status.dock_type is not None:
             dock_type = self.status.dock_type
-        await self._set_cached_trait_data("dock_type", dock_type)
-        return dock_type
-
-    async def _get_cached_trait_data(self, name: str) -> Any:
-        """Get the dock type from the status trait or cache."""
-        cache_data = await self._device_cache.get()
-        if cache_data.trait_data is None:
-            cache_data.trait_data = {}
-        _LOGGER.debug("Cached trait data: %s", cache_data.trait_data)
-        return cache_data.trait_data.get(name)
-
-    async def _set_cached_trait_data(self, name: str, value: Any) -> None:
-        """Set trait-specific cached data."""
-        cache_data = await self._device_cache.get()
-        if cache_data.trait_data is None:
-            cache_data.trait_data = {}
-        cache_data.trait_data[name] = value
-        _LOGGER.debug("Updating cached trait data: %s", cache_data.trait_data)
+        elif cached_dock_type is not None:
+            dock_type = cached_dock_type
+        else:
+            # Explicitly set so we reuse cached value next time
+            dock_type = RoborockDockTypeCode.o0_dock
+        has_am = self.status.has_am
+        cache_data.trait_data = {**trait_data, "dock_type": dock_type, "dock_has_am": has_am}
         await self._device_cache.set(cache_data)
+        return RoborockDockFeatures.from_dock_type(dock_type, has_am=has_am)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the trait data as a dictionary."""

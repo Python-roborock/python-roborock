@@ -292,7 +292,6 @@ async def test_v1_device(
     local_response_queue.put_nowait(
         response_builder.build_v1(protocol=RoborockMessageProtocol.HELLO_RESPONSE, payload=b"ok")
     )
-    local_response_queue.put_nowait(response_builder.build_v1_rpc(data={"id": 9101, "result": [mock_data.STATUS]}))
 
     device_manager = await device_manager_factory(user_params)
 
@@ -312,11 +311,10 @@ async def test_v1_device(
     assert device.v1_properties.device_features.is_customized_clean_supported
     assert not device.v1_properties.device_features.is_matter_supported
 
-    # Dock type is loaded from the cache, but status is refreshed during trait discovery
-    # so AM dock capabilities can be evaluated.
+    # Dock features are loaded from the warm cache with no status RPC.
     assert device.v1_properties
     assert device.v1_properties.status
-    assert device.v1_properties.status.state_name == "charging"
+    assert device.v1_properties.status.state_name is None
 
     assert snapshot == log
 
