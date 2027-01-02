@@ -1,4 +1,5 @@
 import logging
+import pickle
 from dataclasses import asdict, fields
 from unittest.mock import AsyncMock
 
@@ -16,7 +17,7 @@ from roborock.device_features import (
     is_valid_dock,
     is_wash_n_fill_dock,
 )
-from roborock.devices.cache import CacheData, DeviceCache, InMemoryCache
+from roborock.devices.cache import CacheData, DeviceCache, DeviceCacheData, InMemoryCache
 from roborock.devices.traits.v1.device_features import DeviceFeaturesTrait
 from roborock.roborock_typing import RoborockCommand
 from tests import mock_data
@@ -509,6 +510,34 @@ async def test_from_dict_rejects_legacy_missing_capabilities(caplog: pytest.LogC
     rpc_channel.send_command.assert_awaited_once_with(RoborockCommand.APP_GET_INIT_STATUS)
     assert trait.is_ai_recognition_setting_supported
     assert trait.is_ai_recognition_obstacle_supported
+    assert (await device_cache.get()).device_features is trait
+
+
+async def test_refresh_rejects_pickled_features_missing_capabilities() -> None:
+    """Test features unpickled from an older version are rediscovered, not merged with missing values as None."""
+    device_features = DeviceFeatures.from_feature_flags(
+        new_feature_info=262144,
+        new_feature_info_str="",
+        feature_info=[],
+        product_nickname=None,
+    )
+    # Unpickling skips __init__, so fields added since the cache was written are absent from the instance.
+    del device_features.is_ai_recognition_obstacle_supported
+    legacy_features = pickle.loads(pickle.dumps(device_features))
+
+    cache = InMemoryCache()
+    await cache.set(CacheData(device_info={"legacy-device": DeviceCacheData(device_features=legacy_features)}))
+    device_cache = DeviceCache("legacy-device", cache)
+    product = HomeDataProduct.from_dict(mock_data.PRODUCTS["home_data_product_a27.json"])
+    trait = DeviceFeaturesTrait(product, device_cache)
+    rpc_channel = AsyncMock()
+    rpc_channel.send_command.return_value = [mock_data.APP_GET_INIT_STATUS]
+    trait._rpc_channel = rpc_channel
+
+    await trait.refresh()
+
+    rpc_channel.send_command.assert_awaited_once_with(RoborockCommand.APP_GET_INIT_STATUS)
+    assert trait.is_ai_recognition_obstacle_supported is True
     assert (await device_cache.get()).device_features is trait
 
 
