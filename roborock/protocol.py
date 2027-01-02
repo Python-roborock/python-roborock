@@ -18,6 +18,7 @@ from construct import (  # type: ignore[import-untyped]
     Optional,
     Peek,
     RawCopy,
+    StreamError,
     Struct,
     bytestringtype,
     stream_seek,
@@ -366,6 +367,14 @@ class PrefixedStruct(Struct):
                     # 4 is the typical/expected amount we prune off,
                     # therefore, we only want a debug if we have a different length.
                     _LOGGER.debug("Stripping %d bytes of invalid data from stream", start_index)
+                if start_index >= 4 and len(data) - start_index < int.from_bytes(
+                    data[start_index - 4 : start_index], "big"
+                ):
+                    # The 4 bytes before the header are the message's length prefix, and the
+                    # message has not fully arrived yet. Parsing the part received so far can
+                    # yield a message without its payload, so leave it for the next read.
+                    stream_seek(stream, current_pos, 0, path)
+                    raise StreamError("incomplete message", path=path)
                 stream_seek(stream, current_pos + start_index, 0, path)
             else:
                 _LOGGER.debug("No valid version header found in stream, continuing anyways...")
