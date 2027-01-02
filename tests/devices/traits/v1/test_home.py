@@ -887,3 +887,266 @@ async def test_home_trait_map_eviction(
 
     # Verify listener notified
     assert mock_callback.call_count > 0
+
+
+def _load_map_calls(mock_mqtt_rpc_channel: AsyncMock) -> list:
+    """Return mock calls that invoked RoborockCommand.LOAD_MULTI_MAP."""
+    return [
+        call
+        for call in mock_mqtt_rpc_channel.send_command.call_args_list
+        if (call.args and call.args[0] == RoborockCommand.LOAD_MULTI_MAP)
+        or call.kwargs.get("command") == RoborockCommand.LOAD_MULTI_MAP
+    ]
+
+
+async def test_discover_home_single_map_recovers_when_map_present_zero(
+    status_trait: StatusTrait,
+    home_trait: HomeTrait,
+    mock_rpc_channel: AsyncMock,
+    mock_mqtt_rpc_channel: AsyncMock,
+    mock_map_rpc_channel: AsyncMock,
+) -> None:
+    """Test single-map discovery reloads the map when map_present == 0."""
+    status_trait.state = RoborockStateCode.charging
+    status_trait.map_present = 0
+    status_trait.map_status = None  # Force current_map=None so single-map fallback is exercised too
+
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,  # Initial maps refresh
+        {},  # LOAD_MULTI_MAP response for map 0
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        UPDATED_STATUS_MAP_0,  # Status refresh after LOAD_MULTI_MAP (map_present=1)
+        ROOM_MAPPING_DATA_MAP_0,  # Rooms for map 0
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_1,  # Map bytes for map 0
+    ]
+
+    await home_trait.discover_home()
+
+    assert home_trait.home_map_info is not None
+    assert home_trait.home_map_info.keys() == {0}
+    assert home_trait.home_map_content is not None
+    assert home_trait.home_map_content[0].image_content == TEST_IMAGE_CONTENT_1
+
+    load_map_calls = _load_map_calls(mock_mqtt_rpc_channel)
+    assert len(load_map_calls) == 1
+    assert load_map_calls[0].kwargs["params"] == [0]
+
+
+async def test_recover_missing_map_from_cached_single_map(
+    status_trait: StatusTrait,
+    home_trait: HomeTrait,
+    device_cache: DeviceCache,
+    mock_rpc_channel: AsyncMock,
+    mock_mqtt_rpc_channel: AsyncMock,
+    mock_map_rpc_channel: AsyncMock,
+) -> None:
+    """Test recovery uses cached single map when current_map and map_info are unavailable."""
+    await device_cache.set(
+        DeviceCacheData(
+            home_map_info={0: CombinedMapInfo(map_flag=0, name="Only Floor", rooms=[])},
+            home_map_content_base64={0: base64.b64encode(MAP_BYTES_RESPONSE_1).decode("utf-8")},
+        )
+    )
+    await home_trait.discover_home()
+
+    status_trait.state = RoborockStateCode.charging
+    status_trait.map_present = 0
+    status_trait.map_status = None  # current_map is None and maps_trait.map_info is still None
+
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        {},  # LOAD_MULTI_MAP response for map 0
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,  # maps refresh during home_trait.refresh()
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        UPDATED_STATUS_MAP_0,  # Status refresh after LOAD_MULTI_MAP
+        ROOM_MAPPING_DATA_MAP_0,  # Rooms refresh
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_1,
+    ]
+
+    assert await home_trait.recover_missing_map() is True
+    load_map_calls = _load_map_calls(mock_mqtt_rpc_channel)
+    assert len(load_map_calls) == 1
+    assert load_map_calls[0].kwargs["params"] == [0]
+
+
+async def test_recover_missing_map_respects_authoritative_map_list(
+    status_trait: StatusTrait,
+    maps_trait: MapsTrait,
+    home_trait: HomeTrait,
+    device_cache: DeviceCache,
+    mock_mqtt_rpc_channel: AsyncMock,
+) -> None:
+    """Test recovery returns False when maps.map_info has multiple maps even with 1 cached map."""
+    await device_cache.set(
+        DeviceCacheData(
+            home_map_info={0: CombinedMapInfo(map_flag=0, name="Ground Floor", rooms=[])},
+            home_map_content_base64={0: base64.b64encode(MAP_BYTES_RESPONSE_1).decode("utf-8")},
+        )
+    )
+    await home_trait.discover_home()
+
+    maps_trait.map_info = [
+        MultiMapsListMapInfo(map_flag=0, name="Ground Floor"),
+        MultiMapsListMapInfo(map_flag=123, name="Second Floor"),
+    ]
+    status_trait.state = RoborockStateCode.charging
+    status_trait.map_present = 0
+    status_trait.map_status = None  # current_map is None
+
+    assert await home_trait.recover_missing_map() is False
+    assert mock_mqtt_rpc_channel.send_command.call_count == 0
+
+
+async def test_recover_missing_map_state_guard_and_retry_behavior(
+    status_trait: StatusTrait,
+    home_trait: HomeTrait,
+    device_cache: DeviceCache,
+    mock_rpc_channel: AsyncMock,
+    mock_mqtt_rpc_channel: AsyncMock,
+    mock_map_rpc_channel: AsyncMock,
+) -> None:
+    """Test returning state skips recovery without blocking subsequent charging recovery."""
+    await device_cache.set(
+        DeviceCacheData(
+            home_map_info={0: CombinedMapInfo(map_flag=0, name="Only Floor", rooms=[])},
+            home_map_content_base64={0: base64.b64encode(MAP_BYTES_RESPONSE_1).decode("utf-8")},
+        )
+    )
+    await home_trait.discover_home()
+
+    # Returning home with map_present == 0 must NOT trigger recovery or set the guard.
+    status_trait.state = RoborockStateCode.returning_home
+    status_trait.map_present = 0
+    assert await home_trait.recover_missing_map() is False
+    assert mock_mqtt_rpc_channel.send_command.call_count == 0
+
+    # Once docked/charging, recovery runs; if map_present remains 0, it does not repeat in the same state.
+    status_trait.state = RoborockStateCode.charging
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        {},  # LOAD_MULTI_MAP
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        {**UPDATED_STATUS_MAP_0, "map_present": 0},
+        ROOM_MAPPING_DATA_MAP_0,
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_1,
+    ]
+
+    assert await home_trait.recover_missing_map() is True
+    assert await home_trait.recover_missing_map() is False  # Already attempted in charging with map_present=0
+
+    # Changing to idle resets the guard and retries recovery once.
+    status_trait.state = RoborockStateCode.idle
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        {},  # LOAD_MULTI_MAP
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        UPDATED_STATUS_MAP_0,
+        ROOM_MAPPING_DATA_MAP_0,
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_1,
+    ]
+
+    assert await home_trait.recover_missing_map() is True
+    assert len(_load_map_calls(mock_mqtt_rpc_channel)) == 2
+
+
+async def test_recover_missing_map_retries_failed_refresh_without_reloading(
+    status_trait: StatusTrait,
+    home_trait: HomeTrait,
+    device_cache: DeviceCache,
+    mock_rpc_channel: AsyncMock,
+    mock_mqtt_rpc_channel: AsyncMock,
+    mock_map_rpc_channel: AsyncMock,
+) -> None:
+    """Test transient refresh failure after LOAD_MULTI_MAP retries refresh without repeating LOAD_MULTI_MAP."""
+    await device_cache.set(
+        DeviceCacheData(
+            home_map_info={0: CombinedMapInfo(map_flag=0, name="Only Floor", rooms=[])},
+            home_map_content_base64={0: base64.b64encode(MAP_BYTES_RESPONSE_1).decode("utf-8")},
+        )
+    )
+    await home_trait.discover_home()
+
+    status_trait.state = RoborockStateCode.charging
+    status_trait.map_present = 0
+
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        {},  # LOAD_MULTI_MAP succeeds
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        UPDATED_STATUS_MAP_0,  # Restores map_present=1
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        RoborockException("Transient map error"),
+    ]
+
+    with pytest.raises(RoborockException, match="Transient map error"):
+        await home_trait.recover_missing_map()
+    assert home_trait._map_refresh_pending is True
+
+    # Next call should refresh without sending LOAD_MULTI_MAP again.
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        ROOM_MAPPING_DATA_MAP_0,
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_2,
+    ]
+
+    assert await home_trait.recover_missing_map() is True
+    assert home_trait._map_refresh_pending is False
+    assert home_trait.home_map_content is not None
+    assert home_trait.home_map_content[0].image_content == TEST_IMAGE_CONTENT_2
+    assert len(_load_map_calls(mock_mqtt_rpc_channel)) == 1
+
+
+async def test_refresh_recovers_missing_map_directly(
+    status_trait: StatusTrait,
+    home_trait: HomeTrait,
+    device_cache: DeviceCache,
+    mock_rpc_channel: AsyncMock,
+    mock_mqtt_rpc_channel: AsyncMock,
+    mock_map_rpc_channel: AsyncMock,
+) -> None:
+    """Test calling HomeTrait.refresh() directly also recovers when map_present == 0."""
+    await device_cache.set(
+        DeviceCacheData(
+            home_map_info={0: CombinedMapInfo(map_flag=0, name="Only Floor", rooms=[])},
+            home_map_content_base64={0: base64.b64encode(MAP_BYTES_RESPONSE_1).decode("utf-8")},
+        )
+    )
+    await home_trait.discover_home()
+
+    status_trait.state = RoborockStateCode.idle
+    status_trait.map_present = 0
+
+    mock_mqtt_rpc_channel.send_command.side_effect = [
+        {},  # LOAD_MULTI_MAP
+        MULTI_MAP_LIST_SINGLE_MAP_DATA,
+    ]
+    mock_rpc_channel.send_command.side_effect = [
+        UPDATED_STATUS_MAP_0,
+        ROOM_MAPPING_DATA_MAP_0,
+    ]
+    mock_map_rpc_channel.send_command.side_effect = [
+        MAP_BYTES_RESPONSE_2,
+    ]
+
+    await home_trait.refresh()
+
+    assert home_trait.home_map_content is not None
+    assert home_trait.home_map_content[0].image_content == TEST_IMAGE_CONTENT_2
+    assert len(_load_map_calls(mock_mqtt_rpc_channel)) == 1
