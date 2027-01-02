@@ -1741,8 +1741,8 @@ async def q10_empty_dustbin(ctx: click.Context, device_id: str) -> None:
 @click.option(
     "--mode",
     required=True,
-    type=click.Choice(["vac_and_mop", "vacuum", "mop"], case_sensitive=False),
-    help='Clean mode (preferred: "vac_and_mop", "vacuum", "mop")',
+    type=click.Choice(["vac_and_mop", "vacuum", "mop", "vac_then_mop"], case_sensitive=False),
+    help='Clean mode (preferred: "vac_and_mop", "vacuum", "mop", "vac_then_mop")',
 )
 @click.pass_context
 @async_command

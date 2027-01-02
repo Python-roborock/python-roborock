@@ -170,6 +170,7 @@ def test_homedata_product_unknown_category():
         ("vacuum", YXCleanType.VACUUM),
         ("mop", YXCleanType.MOP),
         ("customized", YXCleanType.CUSTOMIZED),
+        ("vac_then_mop", YXCleanType.VAC_THEN_MOP),
     ],
 )
 def test_yx_clean_type_from_value_readable_values(readable_value: str, expected_clean_type: YXCleanType) -> None:
@@ -181,6 +182,11 @@ def test_yx_clean_type_from_value_readable_values(readable_value: str, expected_
 def test_yx_clean_type_from_code_customized() -> None:
     """Test YXCleanType accepts custom mode code used by Q10 status updates."""
     assert YXCleanType.from_code(4) is YXCleanType.CUSTOMIZED
+
+
+def test_yx_clean_type_from_code_vac_then_mop() -> None:
+    """Test YXCleanType accepts the vac then mop code used by Q10 status updates."""
+    assert YXCleanType.from_code(6) is YXCleanType.VAC_THEN_MOP
 
 
 def test_roborock_enum_display_names_group_duplicate_protocol_codes() -> None:
