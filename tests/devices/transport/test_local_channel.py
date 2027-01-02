@@ -2,7 +2,7 @@
 
 import asyncio
 import json
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -62,7 +62,7 @@ def create_test_local_channel() -> LocalChannel:
 
 
 @pytest.fixture(name="local_channel")
-async def setup_local_channel_with_hello_mock() -> LocalChannel:
+async def setup_local_channel_with_hello_mock() -> AsyncGenerator[LocalChannel, None]:
     """Fixture to set up the local channel with automatic hello mocking."""
     channel = create_test_local_channel()
 
@@ -75,7 +75,8 @@ async def setup_local_channel_with_hello_mock() -> LocalChannel:
     # Replace the _do_hello method
     setattr(channel, "_do_hello", mock_do_hello)
 
-    return channel
+    yield channel
+    channel.close()
 
 
 @pytest.fixture(name="received_messages")
